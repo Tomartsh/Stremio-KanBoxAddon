@@ -1,7 +1,47 @@
 const { URL_ZIP_FILES } = require("./constants");
+const { KAN_PODCASTS_SUBTYPES } = require("./podcastCatalogs");
 
 // KanBoxRepos removed this archive. Fetching it only produced a 404.
 const RETIRED_ZIP_FILES = new Set(["stremio-live.zip"]);
+
+// ZIP filename to subtype/type mapping for fallback loading.
+// Overrides incorrect values in scraped ZIP data (e.g., kanDigital had "series" instead of "d").
+const ZIP_SUBTYPE_MAP = {
+    'stremio-kandigital': { subtype: 'd', type: 'series' },
+    'stremio-kanarchive': { subtype: 'a', type: 'series' },
+    'stremio-kankids': { subtype: 'k', type: 'series' },
+    'stremio-kanteens': { subtype: '`n', type: 'series' },
+    'stremio-kanpodcasts': { subtype: 'p', type: 'Podcasts' },
+    'stremio-live': { subtype: 'tv', type: 'tv' },
+    'stremio-reshet': { subtype: 'r', type: 'series' },
+    'stremio-kan88': { subtype: '8', type: 'Podcasts' },
+    'stremio-mako': { subtype: 'm', type: 'series' }
+};
+
+// One ZIP can hold several subtypes. stremio-kanpodcasts.zip has Kan podcasts
+// ("p") and the kids podcasts ("h", הסכתים לילדים), set per series by the
+// scraper. Those values are kept; anything else, or none, becomes the
+// mapped default.
+const ZIP_PRESERVED_SUBTYPES = {
+    'stremio-kanpodcasts': KAN_PODCASTS_SUBTYPES
+};
+
+/**
+ * Subtype and type for one series read from a ZIP, by ZIP base name
+ * (e.g. "stremio-kanpodcasts"). Changes `entry` and returns it.
+ */
+function applyZipSubtype(entry, zipBaseName) {
+    const config = ZIP_SUBTYPE_MAP[zipBaseName];
+    if (!entry || !config) return entry;
+    const preserved = ZIP_PRESERVED_SUBTYPES[zipBaseName];
+    if (!(preserved && preserved.includes(entry.subtype))) {
+        entry.subtype = config.subtype;
+    }
+    if (entry.type === undefined || entry.type === null) {
+        entry.type = config.type;
+    }
+    return entry;
+}
 
 function zipFilesToLoad(files = URL_ZIP_FILES) {
     return files.filter(name => !RETIRED_ZIP_FILES.has(name));
@@ -34,6 +74,9 @@ function seriesArtwork(entry) {
 }
 
 module.exports = {
+    ZIP_SUBTYPE_MAP,
+    ZIP_PRESERVED_SUBTYPES,
+    applyZipSubtype,
     RETIRED_ZIP_FILES,
     zipFilesToLoad,
     seriesEntriesFromZipJson,

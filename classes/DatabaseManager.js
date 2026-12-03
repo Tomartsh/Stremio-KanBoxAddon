@@ -1,6 +1,7 @@
 const { createClient } = require('@supabase/supabase-js');
 const log4js = require("./logger");
 const { rememberNewestReleased } = require("./catalogOrder");
+const { kanPodcastsSubtype } = require("./podcastCatalogs");
 
 const logger = log4js.getLogger("DatabaseManager");
 
@@ -726,7 +727,11 @@ class DatabaseManager {
             // Map scraper to expected subtype code
             // Prefer scraper mapping over database subtype field (which may be outdated)
             const scraper = (series.scraper || 'unknown').toLowerCase().trim();
-            const subtype = scraperToSubtype[scraper] || series.subtype || scraper;
+            // kanpodcasts is the exception: it holds "p" and "h" (kids podcasts)
+            // per series, so the stored subtype is kept.
+            const subtype = scraper === 'kanpodcasts'
+                ? kanPodcastsSubtype(series.subtype)
+                : (scraperToSubtype[scraper] || series.subtype || scraper);
 
             // Debug log for kandigital
             if (scraper === 'kandigital') {

@@ -9,7 +9,8 @@ const databaseManager = require("./classes/DatabaseManager");
 const { loadStatus } = require("./classes/loadStatus");
 
 const { URL_JSON_BASE, MAKO } = require("./classes/constants.js");
-const { zipFilesToLoad, seriesEntriesFromZipJson, seriesArtwork } = require("./classes/zipSources");
+const { zipFilesToLoad, seriesEntriesFromZipJson, seriesArtwork, applyZipSubtype } = require("./classes/zipSources");
+const { podcastSubtypesForCatalog, usesOnDemandStreams } = require("./classes/podcastCatalogs");
 const { ensureLiveChannels } = require("./classes/liveChannels");
 const { isLiveChannelId, resolveLiveStreams } = require("./classes/liveStreamResolver");
 const { repairTitle } = require("./classes/repairTitle");
@@ -23,20 +24,6 @@ const {
 	loadOverrides,
 	NEW_CATALOG_SUBTYPES
 } = require("./classes/contentClass");
-
-// ZIP filename to subtype/type mapping for fallback loading.
-// Overrides incorrect values in scraped ZIP data (e.g., kanDigital had "series" instead of "d").
-const ZIP_SUBTYPE_MAP = {
-    'stremio-kandigital': { subtype: 'd', type: 'series' },
-    'stremio-kanarchive': { subtype: 'a', type: 'series' },
-    'stremio-kankids': { subtype: 'k', type: 'series' },
-    'stremio-kanteens': { subtype: '`n', type: 'series' },
-    'stremio-kanpodcasts': { subtype: 'p', type: 'Podcasts' },
-    'stremio-live': { subtype: 'tv', type: 'tv' },
-    'stremio-reshet': { subtype: 'r', type: 'series' },
-    'stremio-kan88': { subtype: '8', type: 'Podcasts' },
-    'stremio-mako': { subtype: 'm', type: 'series' }
-};
 
 require("dotenv").config({ path: require("path").join(__dirname, ".env") });
 
@@ -630,17 +617,8 @@ async function matchesInCatalogOrder(sortedMetas, subtype, search, limit) {
 			}
             break;
         case "Podcasts":
-			// Map Stremio catalog id -> dataset subtypes.
-			// Kan 88 is subtype "8" (DatabaseManager scraper kan88). Also accept
-			// "kan88" and "88" in case rows were stored under the database key.
-			let podcastsSubtypes = null;
-			if (id == "KanPodcasts"){
-				podcastsSubtypes = ["p"];
-			} else if (id == "Kan88"){
-				podcastsSubtypes = ["8", "kan88", "88"];
-			} else if (id == "KanKidsPods"){
-				podcastsSubtypes = ["h"];
-			}
+			// Stremio catalog id -> dataset subtypes (classes/podcastCatalogs.js).
+			const podcastsSubtypes = podcastSubtypesForCatalog(id);
 
 			if (!podcastsSubtypes) {
 				metas = [];
@@ -983,7 +961,7 @@ builder.defineStreamHandler(async ({type, id}) => {
 		// Mako VOD: resolve entitlement tokens for CDN-protected streams
 		streams = await resolveMakoStreams(id);
 
-	} else if (id.startsWith("il_kan_digital_") || id.startsWith("il_kan_podcasts_") || id.startsWith("il_kan_kan88_")) {
+	} else if (usesOnDemandStreams(id)) {
 		// Kan Digital, Podcasts & Kan88: streams are not pre-fetched, resolve on-demand
 		const video = await listSeries.getVideoById(id);
 		if (video && video.episodeLink) {
@@ -1098,7 +1076,7 @@ async function loadDataFromDatabase() {
         logger.info(`loadDataFromDatabase => Successfully loaded ${loadedCount} series, ${errorCount} errors`);
 
         // Verify series are accessible by subtype
-        const debugSubtypes = ['d', 'm', 'r', 'a', 'k', '`n', '8', 'p'];
+        const debugSubtypes = ['d', 'm', 'r', 'a', 'k', '`n', '8', 'p', 'h'];
         for (const st of debugSubtypes) {
             const count = listSeries.getMetasBySubtype(st).length;
             logger.info(`loadDataFromDatabase => Verified subtype '${st}': ${count} series available`);
@@ -1158,7 +1136,6 @@ async function getJSONFile(){
                 // Determine expected subtype/type from ZIP filename (e.g., "stremio-kandigital" -> "d"/"series")
                 // Overrides incorrect values that may exist in scraped ZIP data
                 var zipBaseName = filesArray[urlIndex].split(".")[0];
-                var subtypeConfig = ZIP_SUBTYPE_MAP[zipBaseName];
                 // `{ timestamp, data: {} }` is a published empty archive. Kan 88
                 // is in that state; loading it adds nothing. Supabase is the
                 // primary source and is also empty for subtype 8 until
@@ -1184,13 +1161,9 @@ async function getJSONFile(){
                         }
                     }
 
-                    // Override subtype/type from ZIP filename mapping to fix incorrect scraped data
-                    if (subtypeConfig) {
-                        value.subtype = subtypeConfig.subtype;
-                        if (value.type === undefined || value.type === null) {
-                            value.type = subtypeConfig.type;
-                        }
-                    }
+                    // Subtype/type from the ZIP filename mapping fix incorrect scraped data.
+                    // stremio-kanpodcasts keeps each series' own "p" or "h".
+                    applyZipSubtype(value, zipBaseName);
 
                     const artwork = seriesArtwork(value);
                     listSeries.addItemByDetails(value.id, value.name, artwork.poster, value.meta.description, value.link, artwork.background, value.meta.genres, value.meta, value.type, value.subtype, null);
