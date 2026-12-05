@@ -2,6 +2,7 @@ const { createClient } = require('@supabase/supabase-js');
 const log4js = require("./logger");
 const { rememberNewestReleased } = require("./catalogOrder");
 const { kanPodcastsSubtype } = require("./podcastCatalogs");
+const { readDbVersion } = require("./dbVersion");
 
 const logger = log4js.getLogger("DatabaseManager");
 
@@ -76,6 +77,17 @@ class DatabaseManager {
             this.fallbackMode = true;
             return false;
         }
+    }
+
+    /**
+     * Read the dedicated catalog version marker. Throws if the table is
+     * missing or the client cannot be initialized.
+     */
+    async readDbVersion() {
+        if (!this.initialized && !this.initialize()) {
+            throw new Error("Database not initialized");
+        }
+        return readDbVersion(this.supabase);
     }
 
     /**

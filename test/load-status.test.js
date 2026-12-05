@@ -153,6 +153,10 @@ test("GET /status returns the JSON shape with Cache-Control no-store", async () 
             lastDatabaseLoadAt: null,
             lastLoadAttemptAt: "2026-01-01T00:00:01.500Z",
             lastLoadError: "Database connection failed",
+            lastVersionCheckAt: null,
+            lastVersionCheckError: null,
+            databaseVersion: null,
+            nextVersionCheckAt: null,
             fallbacks: [
                 { at: "2026-01-01T00:00:12.500Z", error: "Database connection failed" }
             ],
@@ -172,4 +176,27 @@ test("GET /status returns the JSON shape with Cache-Control no-store", async () 
         if (typeof server.closeAllConnections === "function") server.closeAllConnections();
         await new Promise((resolve, reject) => server.close((err) => err ? reject(err) : resolve()));
     }
+});
+
+test("version check fields do not change the catalog source when a reload fails", () => {
+    let t = Date.parse("2026-01-01T00:00:00.000Z");
+    const status = createLoadStatus({ now: () => t, version: "1.1.0" });
+    t += 1000;
+    status.noteAttempt();
+    t += 1000;
+    status.noteDatabaseSuccess();
+    t += 1000;
+    status.noteVersionCheck();
+    status.setDatabaseVersion(4);
+    status.setNextVersionCheckAt("2026-01-02T10:00:00.000Z");
+    t += 1000;
+    status.noteVersionCheckError(new Error("relation db_version does not exist https://database.example/rest"));
+    const snap = status.snapshot();
+    assert.equal(snap.source, "supabase");
+    assert.equal(snap.lastDatabaseLoadAt, "2026-01-01T00:00:02.000Z");
+    assert.equal(snap.lastVersionCheckAt, "2026-01-01T00:00:03.000Z");
+    assert.equal(snap.databaseVersion, "4");
+    assert.equal(snap.nextVersionCheckAt, "2026-01-02T10:00:00.000Z");
+    assert.equal(snap.lastVersionCheckError, "relation db_version does not exist [redacted]");
+    assert.equal(snap.lastVersionCheckError.includes("database.example"), false);
 });

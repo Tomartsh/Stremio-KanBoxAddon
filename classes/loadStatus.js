@@ -74,6 +74,10 @@ function createLoadStatus(options = {}) {
     let lastDatabaseLoadAt = null;
     let lastLoadAttemptAt = null;
     let lastLoadError = null;
+    let lastVersionCheckAt = null;
+    let lastVersionCheckError = null;
+    let databaseVersion = null;
+    let nextVersionCheckAt = null;
     const fallbacks = [];
     let fallbackCount = 0;
 
@@ -104,6 +108,36 @@ function createLoadStatus(options = {}) {
                 // Recording must not change catalog loading.
             }
         },
+        noteVersionCheck() {
+            try {
+                lastVersionCheckAt = stamp();
+                lastVersionCheckError = null;
+            } catch {
+                // Recording must not change catalog loading.
+            }
+        },
+        setDatabaseVersion(value) {
+            try {
+                databaseVersion = value == null || value === "" ? null : String(value);
+            } catch {
+                // Recording must not change catalog loading.
+            }
+        },
+        setNextVersionCheckAt(value) {
+            try {
+                nextVersionCheckAt = value == null || value === "" ? null : String(value);
+            } catch {
+                // Recording must not change catalog loading.
+            }
+        },
+        noteVersionCheckError(error) {
+            try {
+                if (lastVersionCheckAt == null) lastVersionCheckAt = stamp();
+                lastVersionCheckError = redact(errorText(error));
+            } catch {
+                // Recording must not change catalog loading.
+            }
+        },
         noteFallback(error) {
             try {
                 const at = stamp();
@@ -125,6 +159,10 @@ function createLoadStatus(options = {}) {
                 lastDatabaseLoadAt,
                 lastLoadAttemptAt,
                 lastLoadError,
+                lastVersionCheckAt,
+                lastVersionCheckError,
+                databaseVersion,
+                nextVersionCheckAt,
                 fallbacks: fallbacks.map((event) => ({ at: event.at, error: event.error })),
                 fallbackCount,
                 startedAt: new Date(startedMs).toISOString(),

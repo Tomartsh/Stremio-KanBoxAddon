@@ -7,6 +7,7 @@ const srList = require("./classes/srList");
 const {fetchData, resolveStreamUrl} = require("./classes/utilities.js");
 const databaseManager = require("./classes/DatabaseManager");
 const { loadStatus } = require("./classes/loadStatus");
+const { createDbVersionRefresh } = require("./classes/dbVersionRefresh");
 
 const { URL_JSON_BASE, MAKO } = require("./classes/constants.js");
 const { zipFilesToLoad, seriesEntriesFromZipJson, seriesArtwork, applyZipSubtype } = require("./classes/zipSources");
@@ -1001,7 +1002,7 @@ builder.defineStreamHandler(async ({type, id}) => {
 })
 
 // New function to load data from database
-async function loadDataFromDatabase() {
+async function loadDataFromDatabase(targetList = listSeries) {
     logger.info("loadDataFromDatabase => Attempting to load from database...");
 
     try {
@@ -1048,7 +1049,7 @@ async function loadDataFromDatabase() {
                 const newestReleased = releaseDates.get(series.id);
                 if (newestReleased) series.latestEpisodeDate = newestReleased;
 
-                listSeries.addItemByDetails(
+                targetList.addItemByDetails(
                     series.id,
                     series.name,
                     series.poster,
@@ -1078,7 +1079,7 @@ async function loadDataFromDatabase() {
         // Verify series are accessible by subtype
         const debugSubtypes = ['d', 'm', 'r', 'a', 'k', '`n', '8', 'p', 'h'];
         for (const st of debugSubtypes) {
-            const count = listSeries.getMetasBySubtype(st).length;
+            const count = targetList.getMetasBySubtype(st).length;
             logger.info(`loadDataFromDatabase => Verified subtype '${st}': ${count} series available`);
         }
     } catch (error) {
@@ -1181,8 +1182,38 @@ async function getJSONFile(){
     listSeries.sortLoadedCatalogs();
 }
 
+async function reloadCatalogFromDatabase() {
+    const pending = new srList();
+    pending.setDatabaseManager(databaseManager);
+    await loadDataFromDatabase(pending);
+    ensureLiveChannels(pending);
+    pending.sortLoadedCatalogs();
+    listSeries.replaceSeriesList(pending.getList());
+    recordLoadStatus(() => loadStatus.noteDatabaseSuccess());
+}
+
+function startDailyDbVersionCheck(options = {}) {
+    const refresh = createDbVersionRefresh({
+        readMarker: () => databaseManager.readDbVersion(),
+        reloadCatalog: reloadCatalogFromDatabase,
+        status: loadStatus,
+        logger,
+        now: options.now
+    });
+    const afterLoad = dataReady.then(async () => {
+        const result = await refresh.seed();
+        return result;
+    }).catch((error) => {
+        logger.error("startDailyDbVersionCheck => seed failed: " + error.message);
+    });
+    const task = refresh.start(options.schedule);
+    return { refresh, task, afterLoad };
+}
+
 const addonInterface = builder.getInterface();
 module.exports = addonInterface;
 module.exports.m3u8Cache = m3u8Cache;
 module.exports.dataReady = dataReady;
 module.exports.resolveMakoMasterUrl = resolveMakoMasterUrl;
+module.exports.reloadCatalogFromDatabase = reloadCatalogFromDatabase;
+module.exports.startDailyDbVersionCheck = startDailyDbVersionCheck;

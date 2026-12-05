@@ -646,7 +646,7 @@ SUPABASE_ANON_KEY=<ask the owner of the repository>
 
 This is the part that makes the later errors mean something.
 
-On startup, `addon.js` calls `getJSONFile()` once. It tries Supabase first. There is no timer. `node-cron` is in `package.json` and no file in the server schedules it. New shows appear after a restart (or a new Render deploy), not by themselves.
+On startup, `addon.js` calls `getJSONFile()` once. It tries Supabase first. `server.js` also starts a daily check at 12:00 Asia/Jerusalem. That check reads the `db_version` marker and reloads the show list only when the marker has changed. If the reload fails, the previous list stays in memory.
 
 The ZIP names it downloads, only after `Falling back to ZIP files`, are `stremio-kandigital.zip`, `stremio-kanarchive.zip`, `stremio-kankids.zip`, `stremio-kanteens.zip`, `stremio-kanpodcasts.zip`, `stremio-reshet.zip`, `stremio-kan88.zip`, and `stremio-mako.zip`. It skips `stremio-live.zip`. Live channels are added by `classes/liveChannels.js` even when that ZIP is absent. When this was checked, `stremio-kan88.zip` contained no shows, and the log said `stremio-kan88.zip has no series`. The Kan 88 row in Stremio can be empty. That is the published file.
 
