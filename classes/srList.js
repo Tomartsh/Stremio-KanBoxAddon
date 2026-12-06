@@ -47,6 +47,22 @@ class srList {
     getList(){
         return this._seriesList;
     }
+
+    /**
+     * Shallow copy of the current in-memory catalog. Used to keep serving
+     * the previous list if a mid-day reload fails.
+     */
+    snapshotSeriesList() {
+        return Object.assign({}, this._seriesList);
+    }
+
+    /**
+     * Replace the in-memory catalog in one step after a successful reload.
+     * @param {object} nextList
+     */
+    replaceSeriesList(nextList) {
+        this._seriesList = nextList && typeof nextList === "object" ? nextList : {};
+    }
     getMetasByType(type) {
         var metas = [];
         for (var [key, value] of Object.entries(this._seriesList)) {

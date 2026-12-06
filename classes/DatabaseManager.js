@@ -2,6 +2,7 @@ const { createClient } = require('@supabase/supabase-js');
 const log4js = require("./logger");
 const { rememberNewestReleased } = require("./catalogOrder");
 const { kanPodcastsSubtype } = require("./podcastCatalogs");
+const { readCatalogSignal } = require("./catalogSignal");
 
 const logger = log4js.getLogger("DatabaseManager");
 
@@ -76,6 +77,17 @@ class DatabaseManager {
             this.fallbackMode = true;
             return false;
         }
+    }
+
+    /**
+     * Read the cheap catalog fingerprint used by the daily recache check.
+     * Throws if the client cannot be initialized.
+     */
+    async readCatalogSignal() {
+        if (!this.initialized && !this.initialize()) {
+            throw new Error("Database not initialized");
+        }
+        return readCatalogSignal(this.supabase);
     }
 
     /**

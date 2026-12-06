@@ -19,6 +19,7 @@
 
 const log4js = require("./classes/logger");
 const app = require("./app");
+const addonModule = require("./addon");
 
 const PORT = process.env.PORT || 49621;
 const logger = log4js.getLogger("server");
@@ -40,6 +41,10 @@ const server = app.listen(PORT, () => {
 	logger.info('HTTP addon accessible at: http://127.0.0.1:' + PORT + '/manifest.json');
 	logger.info('Server PID:', process.pid);
 });
+
+// Once a day at 13:00 Asia/Jerusalem, read a cheap catalog fingerprint
+// and reload from the database only when it has changed.
+addonModule.startDailyCatalogCheck();
 
 // Keep the process alive (Node.js v22+ compatibility)
 // Prevents exit when initial async operations complete

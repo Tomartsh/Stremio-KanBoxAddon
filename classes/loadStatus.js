@@ -74,6 +74,11 @@ function createLoadStatus(options = {}) {
     let lastDatabaseLoadAt = null;
     let lastLoadAttemptAt = null;
     let lastLoadError = null;
+    let lastCatalogCheckAt = null;
+    let lastCatalogCheckError = null;
+    let lastCatalogReloadAt = null;
+    let catalogSignal = null;
+    let nextCatalogCheckAt = null;
     const fallbacks = [];
     let fallbackCount = 0;
 
@@ -98,8 +103,40 @@ function createLoadStatus(options = {}) {
                 const at = stamp();
                 if (lastLoadAttemptAt == null) lastLoadAttemptAt = at;
                 lastDatabaseLoadAt = at;
+                lastCatalogReloadAt = at;
                 lastLoadError = null;
+                lastCatalogCheckError = null;
                 source = "supabase";
+            } catch {
+                // Recording must not change catalog loading.
+            }
+        },
+        noteCatalogCheck() {
+            try {
+                lastCatalogCheckAt = stamp();
+                lastCatalogCheckError = null;
+            } catch {
+                // Recording must not change catalog loading.
+            }
+        },
+        setCatalogSignal(value) {
+            try {
+                catalogSignal = value == null ? null : value;
+            } catch {
+                // Recording must not change catalog loading.
+            }
+        },
+        setNextCatalogCheckAt(value) {
+            try {
+                nextCatalogCheckAt = value == null || value === "" ? null : String(value);
+            } catch {
+                // Recording must not change catalog loading.
+            }
+        },
+        noteCatalogCheckError(error) {
+            try {
+                if (lastCatalogCheckAt == null) lastCatalogCheckAt = stamp();
+                lastCatalogCheckError = redact(errorText(error));
             } catch {
                 // Recording must not change catalog loading.
             }
@@ -125,6 +162,11 @@ function createLoadStatus(options = {}) {
                 lastDatabaseLoadAt,
                 lastLoadAttemptAt,
                 lastLoadError,
+                lastCatalogCheckAt,
+                lastCatalogCheckError,
+                lastCatalogReloadAt,
+                catalogSignal,
+                nextCatalogCheckAt,
                 fallbacks: fallbacks.map((event) => ({ at: event.at, error: event.error })),
                 fallbackCount,
                 startedAt: new Date(startedMs).toISOString(),
