@@ -153,10 +153,11 @@ test("GET /status returns the JSON shape with Cache-Control no-store", async () 
             lastDatabaseLoadAt: null,
             lastLoadAttemptAt: "2026-01-01T00:00:01.500Z",
             lastLoadError: "Database connection failed",
-            lastVersionCheckAt: null,
-            lastVersionCheckError: null,
-            databaseVersion: null,
-            nextVersionCheckAt: null,
+            lastCatalogCheckAt: null,
+            lastCatalogCheckError: null,
+            lastCatalogReloadAt: null,
+            catalogSignal: null,
+            nextCatalogCheckAt: null,
             fallbacks: [
                 { at: "2026-01-01T00:00:12.500Z", error: "Database connection failed" }
             ],
@@ -178,25 +179,27 @@ test("GET /status returns the JSON shape with Cache-Control no-store", async () 
     }
 });
 
-test("version check fields do not change the catalog source when a reload fails", () => {
+test("catalog check fields do not change the catalog source when a reload fails", () => {
     let t = Date.parse("2026-01-01T00:00:00.000Z");
     const status = createLoadStatus({ now: () => t, version: "1.1.0" });
     t += 1000;
     status.noteAttempt();
     t += 1000;
     status.noteDatabaseSuccess();
+    const signal = { seriesCount: 10, videosCount: 20, seriesUpdatedAt: "2026-01-01T00:00:00.000Z", videosUpdatedAt: "2026-01-01T00:00:00.000Z", videosMaxId: "v1", seriesHash: "abc" };
     t += 1000;
-    status.noteVersionCheck();
-    status.setDatabaseVersion(4);
-    status.setNextVersionCheckAt("2026-01-02T10:00:00.000Z");
+    status.noteCatalogCheck();
+    status.setCatalogSignal(signal);
+    status.setNextCatalogCheckAt("2026-01-02T11:00:00.000Z");
     t += 1000;
-    status.noteVersionCheckError(new Error("relation db_version does not exist https://database.example/rest"));
+    status.noteCatalogCheckError(new Error("catalog check failed https://database.example/rest"));
     const snap = status.snapshot();
     assert.equal(snap.source, "supabase");
     assert.equal(snap.lastDatabaseLoadAt, "2026-01-01T00:00:02.000Z");
-    assert.equal(snap.lastVersionCheckAt, "2026-01-01T00:00:03.000Z");
-    assert.equal(snap.databaseVersion, "4");
-    assert.equal(snap.nextVersionCheckAt, "2026-01-02T10:00:00.000Z");
-    assert.equal(snap.lastVersionCheckError, "relation db_version does not exist [redacted]");
-    assert.equal(snap.lastVersionCheckError.includes("database.example"), false);
+    assert.equal(snap.lastCatalogReloadAt, "2026-01-01T00:00:02.000Z");
+    assert.equal(snap.lastCatalogCheckAt, "2026-01-01T00:00:03.000Z");
+    assert.deepEqual(snap.catalogSignal, signal);
+    assert.equal(snap.nextCatalogCheckAt, "2026-01-02T11:00:00.000Z");
+    assert.equal(snap.lastCatalogCheckError, "catalog check failed [redacted]");
+    assert.equal(snap.lastCatalogCheckError.includes("database.example"), false);
 });

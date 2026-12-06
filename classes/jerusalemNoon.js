@@ -1,13 +1,13 @@
 /**
  * Convert a wall-clock time in a named time zone to a UTC instant, and find
- * the next 12:00 in that zone. This uses the zone's current DST rules, so the
- * UTC hour of noon changes when Asia/Jerusalem moves between UTC+2 and UTC+3.
+ * the next 13:00 in that zone. This uses the zone's current DST rules, so the
+ * UTC hour of 13:00 changes when Asia/Jerusalem moves between UTC+2 and UTC+3.
  * Do not hard-code a UTC hour.
  */
 
 const TIME_ZONE = "Asia/Jerusalem";
-const NOON_HOUR = 12;
-const CRON_EXPRESSION = "0 12 * * *";
+const CHECK_HOUR = 13;
+const CRON_EXPRESSION = "0 13 * * *";
 
 function zonedParts(date, timeZone = TIME_ZONE) {
     const parts = new Intl.DateTimeFormat("en-US", {
@@ -65,29 +65,32 @@ function zonedTimeToUtcMs(year, month, day, hour, minute, second, timeZone = TIM
 }
 
 /**
- * UTC epoch milliseconds of the next 12:00:00 in `timeZone`.
- * A time that is exactly 12:00:00.000 returns tomorrow's noon, so a check
- * that runs at noon points at the following day.
+ * UTC epoch milliseconds of the next 13:00:00 in `timeZone`.
+ * A time that is exactly 13:00:00.000 returns tomorrow's check, so a check
+ * that runs at 13:00 points at the following day.
  * @param {Date|number|string} [now]
  * @param {string} [timeZone]
  * @param {number} [hour]
  * @returns {number}
  */
-function nextNoonInTimeZone(now = Date.now(), timeZone = TIME_ZONE, hour = NOON_HOUR) {
+function nextCheckInTimeZone(now = Date.now(), timeZone = TIME_ZONE, hour = CHECK_HOUR) {
     const nowMs = new Date(now).getTime();
     const current = zonedParts(nowMs, timeZone);
-    const todayNoon = zonedTimeToUtcMs(current.year, current.month, current.day, hour, 0, 0, timeZone);
-    if (nowMs < todayNoon) return todayNoon;
+    const todayCheck = zonedTimeToUtcMs(current.year, current.month, current.day, hour, 0, 0, timeZone);
+    if (nowMs < todayCheck) return todayCheck;
     const tomorrow = addCalendarDays(current.year, current.month, current.day, 1);
     return zonedTimeToUtcMs(tomorrow.year, tomorrow.month, tomorrow.day, hour, 0, 0, timeZone);
 }
 
 module.exports = {
     TIME_ZONE,
-    NOON_HOUR,
+    CHECK_HOUR,
     CRON_EXPRESSION,
     zonedParts,
     addCalendarDays,
     zonedTimeToUtcMs,
-    nextNoonInTimeZone
+    nextCheckInTimeZone,
+    // Alias kept so older tests or notes that say "noon" still resolve.
+    nextNoonInTimeZone: nextCheckInTimeZone,
+    NOON_HOUR: CHECK_HOUR
 };

@@ -42,9 +42,9 @@ const server = app.listen(PORT, () => {
 	logger.info('Server PID:', process.pid);
 });
 
-// Once a day at 12:00 Asia/Jerusalem, check the catalog version marker
+// Once a day at 13:00 Asia/Jerusalem, read a cheap catalog fingerprint
 // and reload from the database only when it has changed.
-addonModule.startDailyDbVersionCheck();
+addonModule.startDailyCatalogCheck();
 
 // Keep the process alive (Node.js v22+ compatibility)
 // Prevents exit when initial async operations complete

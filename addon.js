@@ -7,7 +7,7 @@ const srList = require("./classes/srList");
 const {fetchData, resolveStreamUrl} = require("./classes/utilities.js");
 const databaseManager = require("./classes/DatabaseManager");
 const { loadStatus } = require("./classes/loadStatus");
-const { createDbVersionRefresh } = require("./classes/dbVersionRefresh");
+const { createCatalogRefresh } = require("./classes/catalogRefresh");
 
 const { URL_JSON_BASE, MAKO } = require("./classes/constants.js");
 const { zipFilesToLoad, seriesEntriesFromZipJson, seriesArtwork, applyZipSubtype } = require("./classes/zipSources");
@@ -1192,9 +1192,9 @@ async function reloadCatalogFromDatabase() {
     recordLoadStatus(() => loadStatus.noteDatabaseSuccess());
 }
 
-function startDailyDbVersionCheck(options = {}) {
-    const refresh = createDbVersionRefresh({
-        readMarker: () => databaseManager.readDbVersion(),
+function startDailyCatalogCheck(options = {}) {
+    const refresh = createCatalogRefresh({
+        readSignal: () => databaseManager.readCatalogSignal(),
         reloadCatalog: reloadCatalogFromDatabase,
         status: loadStatus,
         logger,
@@ -1204,7 +1204,7 @@ function startDailyDbVersionCheck(options = {}) {
         const result = await refresh.seed();
         return result;
     }).catch((error) => {
-        logger.error("startDailyDbVersionCheck => seed failed: " + error.message);
+        logger.error("startDailyCatalogCheck => seed failed: " + error.message);
     });
     const task = refresh.start(options.schedule);
     return { refresh, task, afterLoad };
@@ -1216,4 +1216,4 @@ module.exports.m3u8Cache = m3u8Cache;
 module.exports.dataReady = dataReady;
 module.exports.resolveMakoMasterUrl = resolveMakoMasterUrl;
 module.exports.reloadCatalogFromDatabase = reloadCatalogFromDatabase;
-module.exports.startDailyDbVersionCheck = startDailyDbVersionCheck;
+module.exports.startDailyCatalogCheck = startDailyCatalogCheck;

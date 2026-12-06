@@ -74,10 +74,11 @@ function createLoadStatus(options = {}) {
     let lastDatabaseLoadAt = null;
     let lastLoadAttemptAt = null;
     let lastLoadError = null;
-    let lastVersionCheckAt = null;
-    let lastVersionCheckError = null;
-    let databaseVersion = null;
-    let nextVersionCheckAt = null;
+    let lastCatalogCheckAt = null;
+    let lastCatalogCheckError = null;
+    let lastCatalogReloadAt = null;
+    let catalogSignal = null;
+    let nextCatalogCheckAt = null;
     const fallbacks = [];
     let fallbackCount = 0;
 
@@ -102,38 +103,40 @@ function createLoadStatus(options = {}) {
                 const at = stamp();
                 if (lastLoadAttemptAt == null) lastLoadAttemptAt = at;
                 lastDatabaseLoadAt = at;
+                lastCatalogReloadAt = at;
                 lastLoadError = null;
+                lastCatalogCheckError = null;
                 source = "supabase";
             } catch {
                 // Recording must not change catalog loading.
             }
         },
-        noteVersionCheck() {
+        noteCatalogCheck() {
             try {
-                lastVersionCheckAt = stamp();
-                lastVersionCheckError = null;
+                lastCatalogCheckAt = stamp();
+                lastCatalogCheckError = null;
             } catch {
                 // Recording must not change catalog loading.
             }
         },
-        setDatabaseVersion(value) {
+        setCatalogSignal(value) {
             try {
-                databaseVersion = value == null || value === "" ? null : String(value);
+                catalogSignal = value == null ? null : value;
             } catch {
                 // Recording must not change catalog loading.
             }
         },
-        setNextVersionCheckAt(value) {
+        setNextCatalogCheckAt(value) {
             try {
-                nextVersionCheckAt = value == null || value === "" ? null : String(value);
+                nextCatalogCheckAt = value == null || value === "" ? null : String(value);
             } catch {
                 // Recording must not change catalog loading.
             }
         },
-        noteVersionCheckError(error) {
+        noteCatalogCheckError(error) {
             try {
-                if (lastVersionCheckAt == null) lastVersionCheckAt = stamp();
-                lastVersionCheckError = redact(errorText(error));
+                if (lastCatalogCheckAt == null) lastCatalogCheckAt = stamp();
+                lastCatalogCheckError = redact(errorText(error));
             } catch {
                 // Recording must not change catalog loading.
             }
@@ -159,10 +162,11 @@ function createLoadStatus(options = {}) {
                 lastDatabaseLoadAt,
                 lastLoadAttemptAt,
                 lastLoadError,
-                lastVersionCheckAt,
-                lastVersionCheckError,
-                databaseVersion,
-                nextVersionCheckAt,
+                lastCatalogCheckAt,
+                lastCatalogCheckError,
+                lastCatalogReloadAt,
+                catalogSignal,
+                nextCatalogCheckAt,
                 fallbacks: fallbacks.map((event) => ({ at: event.at, error: event.error })),
                 fallbackCount,
                 startedAt: new Date(startedMs).toISOString(),

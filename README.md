@@ -38,9 +38,9 @@ Commit the change to `data/genre-overrides.json` and redeploy. The next start of
 
 ## Status endpoint
 
-`GET /status` reports where this process got the show list. `source` is `loading` while the first load is still running, `supabase` when the database load succeeded, or `zip` when the addon fell back to the ZIP exports. Once a day at 12:00 Asia/Jerusalem the addon reads a small `db_version` marker and reloads the show list only when that marker has changed. If the reload fails, the previous list stays in memory and the error is recorded. Render's free tier idles and starts a new process, so the counters belong to the current process only. The response sends `Cache-Control: no-store`.
+`GET /status` reports where this process got the show list. `source` is `loading` while the first load is still running, `supabase` when the database load succeeded, or `zip` when the addon fell back to the ZIP exports. Once a day at 13:00 Asia/Jerusalem the addon reads a cheap fingerprint of the database (row counts, latest `updated_at` values, and a hash of series id, subtype, type, genres, and episode counts) and reloads the show list only when that fingerprint has changed. If the check or the reload fails, the previous list stays in memory and the error is recorded. Render's free tier idles and starts a new process, so the counters belong to the current process only. The response sends `Cache-Control: no-store`.
 
-URLs, hostnames, IP addresses, JWT-like strings, and `sb_publishable_` / `sb_secret_` tokens are removed from `lastLoadError`, `lastVersionCheckError`, and from each fallback. `fallbacks` keeps the last 20 events. `fallbackCount` is the total since the process started and keeps increasing after that list is full. `version` is the addon manifest version. `databaseVersion` is the marker value last read from the database. `lastVersionCheckAt` is when the daily check last ran. `nextVersionCheckAt` is the next 12:00 Asia/Jerusalem, including DST.
+URLs, hostnames, IP addresses, JWT-like strings, and `sb_publishable_` / `sb_secret_` tokens are removed from `lastLoadError`, `lastCatalogCheckError`, and from each fallback. `fallbacks` keeps the last 20 events. `fallbackCount` is the total since the process started and keeps increasing after that list is full. `version` is the addon manifest version. `catalogSignal` is the last fingerprint read from the database. `lastCatalogCheckAt` is when the daily check last ran. `lastCatalogReloadAt` is when the in-memory list was last loaded from the database. `nextCatalogCheckAt` is the next 13:00 Asia/Jerusalem, including DST.
 
 Example (placeholder values):
 
@@ -50,10 +50,11 @@ Example (placeholder values):
   "lastDatabaseLoadAt": null,
   "lastLoadAttemptAt": "2026-01-01T00:00:00.000Z",
   "lastLoadError": "Database connection failed",
-  "lastVersionCheckAt": null,
-  "lastVersionCheckError": null,
-  "databaseVersion": null,
-  "nextVersionCheckAt": "2026-01-01T10:00:00.000Z",
+  "lastCatalogCheckAt": null,
+  "lastCatalogCheckError": null,
+  "lastCatalogReloadAt": null,
+  "catalogSignal": null,
+  "nextCatalogCheckAt": "2026-01-01T11:00:00.000Z",
   "fallbacks": [
     { "at": "2026-01-01T00:00:00.000Z", "error": "Database connection failed" }
   ],
