@@ -2,6 +2,7 @@ const { v1: uuidv1 } = require('uuid');
 const log4js = require("log4js");
 const { fetchData } = require("./utilities.js");
 const { URL_MAKO_ENTITLEMENT_SERVICES } = require("./constants");
+const { cdnForStream, orderedMakoStreams } = require("./makoCdn");
 
 const logger = log4js.getLogger("MakoStreamResolver");
 
@@ -54,27 +55,21 @@ async function resolveStreams(episodeStreams) {
     
     const resolvedStreams = [];
     
-    // Sort by CDN priority (like Python code does)
-    const sortedStreams = episodeStreams.sort((a, b) => {
-        return (b.cdnLB || 0) - (a.cdnLB || 0);
-    });
-    
-    // Try AWS first, then AKAMAI (like Python code)
-    const cdnOrder = ['AWS', 'AKAMAI'];
-    
-    for (const cdnName of cdnOrder) {
-        const stream = sortedStreams.find(s => s.cdn === cdnName);
-        if (!stream) continue;
-        
-        const playableUrl = await getTicketForStream(stream.url, stream.cdn);
+    // Prefer Akamai, then AWS. CDN comes from the URL host so a missing
+    // or wrong stored cdn field cannot request the other CDN's token.
+    const sortedStreams = orderedMakoStreams(episodeStreams);
+
+    for (const stream of sortedStreams) {
+        const cdnName = cdnForStream(stream);
+        const playableUrl = await getTicketForStream(stream.url, cdnName);
         if (playableUrl) {
             resolvedStreams.push({
-                name: `Mako ${stream.cdn}`,
-                title: `${stream.cdn} CDN`,
+                name: `Mako ${cdnName}`,
+                title: `${cdnName} CDN`,
                 url: playableUrl,
                 behaviorHints: {
                     notWebReady: false,
-                    bingeGroup: `mako-${stream.cdn.toLowerCase()}`
+                    bingeGroup: `mako-${cdnName.toLowerCase()}`
                 }
             });
         }

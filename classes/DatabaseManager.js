@@ -3,6 +3,7 @@ const log4js = require("./logger");
 const { rememberNewestReleased } = require("./catalogOrder");
 const { kanPodcastsSubtype } = require("./podcastCatalogs");
 const { readCatalogSignal } = require("./catalogSignal");
+const { cdnFromUrl } = require("./makoCdn");
 
 const logger = log4js.getLogger("DatabaseManager");
 
@@ -494,12 +495,15 @@ class DatabaseManager {
                 if (!streamsByVideo[stream.video_id]) {
                     streamsByVideo[stream.video_id] = [];
                 }
-                streamsByVideo[stream.video_id].push({
+                const embedded = {
                     url: stream.url,
                     name: stream.title,
                     description: stream.description,
                     quality: stream.quality
-                });
+                };
+                const cdn = cdnFromUrl(stream.url);
+                if (cdn) embedded.cdn = cdn;
+                streamsByVideo[stream.video_id].push(embedded);
             });
 
             // Embed streams in video objects
@@ -631,12 +635,15 @@ class DatabaseManager {
                 if (!streamsByVideo[stream.video_id]) {
                     streamsByVideo[stream.video_id] = [];
                 }
-                streamsByVideo[stream.video_id].push({
+                const embedded = {
                     url: stream.url,
                     name: stream.title,
                     description: stream.description,
                     quality: stream.quality
-                });
+                };
+                const cdn = cdnFromUrl(stream.url);
+                if (cdn) embedded.cdn = cdn;
+                streamsByVideo[stream.video_id].push(embedded);
             });
 
             // Embed streams in video objects
