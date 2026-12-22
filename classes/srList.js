@@ -357,10 +357,13 @@ class srList {
      * @returns {Object|null} - The series object or null if not found
      */
     findSeriesByTmdbId(tmdbId) {
-        if (!tmdbId) return null;
+        if (tmdbId == null || tmdbId === "") return null;
+        const wanted = Number(tmdbId);
+        if (!Number.isFinite(wanted)) return null;
 
         for (var [key, value] of Object.entries(this._seriesList)) {
-            if (value.meta && value.meta.tmdbId === tmdbId) {
+            const stored = (value.meta && value.meta.tmdbId != null) ? value.meta.tmdbId : value.tmdbId;
+            if (stored != null && Number(stored) === wanted) {
                 return value;
             }
         }

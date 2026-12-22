@@ -15,8 +15,9 @@ const { podcastSubtypesForCatalog, usesOnDemandStreams } = require("./classes/po
 const { ensureLiveChannels } = require("./classes/liveChannels");
 const { isLiveChannelId, resolveLiveStreams } = require("./classes/liveStreamResolver");
 const { repairTitle } = require("./classes/repairTitle");
-const { hasNumberedSeason } = require("./classes/tmdbSeason");
 const { currentOrigin } = require("./classes/requestOrigin");
+const { orderedMakoStreams, cdnForStream, hasMakoToken } = require("./classes/makoCdn");
+const { parseExternalId, resolveExternalId } = require("./classes/externalIds");
 const { filterByGenre, pageMetas, metasMatchingIds, sortMetasByName } = require("./classes/catalogOrder");
 const {
 	newCatalogManifestEntries,
@@ -244,181 +245,14 @@ function scoreTitleMatch(localName, tmdbTitle) {
 	return Math.round(j * 70); // cap at 70-ish (substring already handled above)
 }
 
-async function getTitleFromTmdbId(tmdbId, type) {
-	if (!TMDB_API_KEY) return null;
-	const cacheKey = `tmdb_id_${tmdbId}_${type}`;
-	const cached = tmdbSearchCache.get(cacheKey);
-	if (cached && (Date.now() - cached.ts) < TMDB_CACHE_TTL_MS) {
-		return cached.titles[0];
-	}
-
-	try {
-		const endpoint = type === "movie" ? "movie" : "tv";
-		const resp = await axios.get(`${TMDB_BASE_URL}/${endpoint}/${tmdbId}`, {
-			timeout: 10000,
-			headers: authHeaders,
-			params: {
-				...authParams,
-				language: TMDB_LANGUAGE
-			}
-		});
-
-		const title = resp.data && (resp.data.name || resp.data.title || resp.data.original_name || resp.data.original_title);
-		if (title) {
-			tmdbSearchCache.set(cacheKey, { ts: Date.now(), titles: [title] });
-			return title;
-		}
-	} catch (e) {
-		logger.warn(`Failed to fetch title for TMDB ID ${tmdbId}: ${e.message}`);
-	}
-	return null;
-}
-/**
- * Convert an IMDB ID (ttXXXXXXX) to a TMDB ID using TMDB's find endpoint.
- */
-async function imdbToTmdbId(imdbId, type) {
-	if (!TMDB_API_KEY || !imdbId || !imdbId.startsWith("tt")) return null;
-	try {
-		const resp = await axios.get(`${TMDB_BASE_URL}/find/${imdbId}`, {
-			timeout: 10000, headers: authHeaders,
-			params: { ...authParams, external_source: "imdb_id", language: TMDB_LANGUAGE }
-		});
-		if (!resp.data) return null;
-		const results = type === "movie" ? (resp.data.movie_results || []) : (resp.data.tv_results || []);
-		if (results.length === 0) return null;
-		const result = results[0];
-		return { tmdbId: result.id, title: result.name || result.title || result.original_name || result.original_title };
-	} catch (e) {
-		logger.warn("imdbToTmdbId error for " + imdbId + ": " + e.message);
-		return null;
-	}
-}
-
-
-async function mapTmdbToLocalId(id, type) {
-	if (!id.startsWith("tmdb:")) return null;
-
-	// Extract format: "tmdb:<id>:<season>:<episode>" or "tmdb:<id>" (movie)
-	const parts = id.split(":");
-	const tmdbId = parts[1];
-	if (!tmdbId) return null;
-
-	const tmdbIdNum = parseInt(tmdbId, 10);
-	const season = parts.length > 2 ? parseInt(parts[2], 10) : 1;
-	const episode = parts.length > 3 ? parseInt(parts[3], 10) : 1;
-
-	const tmdbType = type === "movie" ? "movie" : "tv";
-
-	// FIRST TRY: Direct TMDB ID lookup from our scraped data
-	if (tmdbType !== "movie") {
-		// Try to find by TMDB series ID + season/episode (most accurate)
-		const directMatch = listSeries.findEpisodeByTmdbSeriesAndSeEp(tmdbIdNum, season, episode);
-		if (directMatch && directMatch.video && directMatch.video.id) {
-			logger.info(`mapTmdbToLocalId => Direct TMDB lookup matched: ${id} -> ${directMatch.video.id}`);
-			return directMatch.video.id;
-		}
-
-		// Try to find by TMDB episode ID (if we have it)
-		const tmdbEpisodeId = `${tmdbIdNum}-${season}-${episode}`;
-		const episodeMatch = listSeries.findVideoByTmdbEpisodeId(tmdbEpisodeId);
-		if (episodeMatch && episodeMatch.video && episodeMatch.video.id) {
-			logger.info(`mapTmdbToLocalId => TMDB episode ID matched: ${id} -> ${episodeMatch.video.id}`);
-			return episodeMatch.video.id;
-		}
-
-		// Try to find series by TMDB ID and then match by season/episode
-		const series = listSeries.findSeriesByTmdbId(tmdbIdNum);
-		if (series && series.meta && series.meta.videos) {
-			const matchedVideo = series.meta.videos.find(v => {
-				if (!hasNumberedSeason(v)) return false;
-				const vSeason = (v.season != null && v.season !== "") ? parseInt(v.season, 10) : 1;
-				let vEp = 1;
-				if (v.episode) {
-					vEp = parseInt(v.episode, 10);
-				} else if (v.number) {
-					vEp = parseInt(v.number, 10);
-				} else if (v.id) {
-					const idParts = v.id.split(":");
-					vEp = parseInt(idParts[idParts.length - 1], 10);
-				}
-				return (vSeason === season && vEp === episode);
-			});
-
-			if (matchedVideo && matchedVideo.id) {
-				logger.info(`mapTmdbToLocalId => TMDB series ID + S/E matched: ${id} -> ${matchedVideo.id}`);
-				return matchedVideo.id;
-			}
-		}
-	}
-
-	// FALLBACK: Use title-based matching (for movies or when direct lookup fails)
-	const title = await getTitleFromTmdbId(tmdbId, tmdbType);
-
-	if (!title) {
-		logger.debug("mapTmdbToLocalId => No title from TMDB for ID: " + tmdbId);
-		return null;
-	}
-
-	logger.debug("mapTmdbToLocalId => Trying to map TMDB title: " + title);
-
-	// Search the actual series list (not raw meta objects) so we get real IDs
-	// and trigger lazy-loading of videos via getMetaById
-	let bestSeriesKey = null;
-	let bestScore = 0;
-
-	for (const [key, entry] of Object.entries(listSeries.getList())) {
-		const score = scoreTitleMatch(entry.name, title);
-		if (score > bestScore && score >= 70) {
-			bestScore = score;
-			bestSeriesKey = key;
-			if (score === 100) break;
-		}
-	}
-
-	if (!bestSeriesKey) {
-		logger.debug("mapTmdbToLocalId => No matching local series found for title: " + title);
-		return null;
-	}
-
-	logger.info("mapTmdbToLocalId => Title matched: " + bestSeriesKey);
-
-	// Get full series meta (triggers lazy video loading from database)
-	const seriesMeta = await listSeries.getMetaById(bestSeriesKey);
-	const videos = (seriesMeta && seriesMeta.videos) || [];
-	if (videos.length === 0) {
-		logger.debug("mapTmdbToLocalId => Series " + bestSeriesKey + " has no videos");
-		return null;
-	}
-
-	let matchedVideo = null;
-
-	if (tmdbType === "movie") {
-		matchedVideo = videos[0];
-	} else {
-		matchedVideo = videos.find(v => {
-			if (!hasNumberedSeason(v)) return false;
-			const vSeason = (v.season != null && v.season !== "") ? parseInt(v.season, 10) : 1;
-			// Extract episode from ID backwards (e.g., "id:season:episode") or from explicit v.episode / v.number
-			let vEp = 1;
-			if (v.episode) {
-				vEp = parseInt(v.episode, 10);
-			} else if (v.number) {
-				vEp = parseInt(v.number, 10);
-			} else if (v.id) {
-				const idParts = v.id.split(":");
-				vEp = parseInt(idParts[idParts.length - 1], 10);
-			}
-			return (vSeason === season && vEp === episode);
-		});
-	}
-
-	if (matchedVideo && matchedVideo.id) {
-		logger.info(`mapTmdbToLocalId => Fallback title match: TMDB ${id} mapped to local ID: ${matchedVideo.id}`);
-		return matchedVideo.id;
-	}
-
-	logger.debug("mapTmdbToLocalId => Found local series " + bestSeriesKey + " but missing season " + season + " episode " + episode);
-	return null;
+function externalIdContext(purpose) {
+	return {
+		purpose: purpose,
+		catalog: listSeries,
+		tmdbApiKey: TMDB_API_KEY,
+		tmdbLanguage: TMDB_LANGUAGE,
+		logger: logger
+	};
 }
 
 /**
@@ -678,37 +512,18 @@ builder.defineMetaHandler(async ({type, id}) => {
 	const originalRequestId = id;
 	logger.debug("defineMetaHandler=> request for meta: "+type+" "+id);
 
-	// Handle IMDB ID (tt) lookups - convert to TMDB ID, then to local ID
-	if (id.startsWith("tt")) {
-		const parts = id.split(":");
-		const imdbId = parts[0];
-		const tmdbData = await imdbToTmdbId(imdbId, type);
-		if (tmdbData && tmdbData.tmdbId) {
-			const season = parts.length > 1 ? parts[1] : "1";
-			const episode = parts.length > 2 ? parts[2] : "1";
-			const tmdbId = "tmdb:" + tmdbData.tmdbId + ":" + season + ":" + episode;
-			const localId = await mapTmdbToLocalId(tmdbId, type);
-			if (localId) {
-				id = localId;
-				logger.debug("defineMetaHandler => IMDB->local: " + id);
-			} else {
-				logger.debug("defineMetaHandler => IMDB " + imdbId + " not in local data");
-				return Promise.resolve({ meta: { id: id, type: type, videos: [] } });
-			}
+	// Handle IMDb (tt) and TMDB ids. Series-level requests stay series-level
+	// so meta returns every episode; episode-level requests map to one video.
+	if (parseExternalId(id)) {
+		const resolved = await resolveExternalId(id, type, externalIdContext("meta"));
+		if (resolved && resolved.localId) {
+			id = resolved.localId;
+			logger.debug("defineMetaHandler => External ID mapped to local ID: " + id);
+		} else if (id.startsWith("tt")) {
+			logger.debug("defineMetaHandler => Could not convert IMDb ID: " + originalRequestId);
+			return Promise.resolve({ meta: { id: originalRequestId, type: type, videos: [] } });
 		} else {
-			logger.debug("defineMetaHandler => Could not convert IMDB ID: " + id);
-			return Promise.resolve({ meta: { id: id, type: type, videos: [] } });
-		}
-	}
-
-	// Handle TMDB ID lookups - convert to local ID first
-	if (id.startsWith("tmdb:")) {
-		const localId = await mapTmdbToLocalId(id, type);
-		if (localId) {
-			id = localId;
-			logger.debug("defineMetaHandler => Converted TMDB ID to local ID: " + id);
-		} else {
-			logger.debug("defineMetaHandler => No local mapping found for TMDB ID: " + id);
+			logger.debug("defineMetaHandler => No local mapping found for TMDB ID: " + originalRequestId);
 			return Promise.resolve({ meta: null });
 		}
 	}
@@ -798,23 +613,24 @@ builder.defineMetaHandler(async ({type, id}) => {
  * Resolve Mako stream URLs by fetching entitlement tokens and resolving sub-stream URLs.
  * Stremio's HLS player can't handle token-protected relative sub-stream paths,
  * so we fetch the master m3u8 and return direct absolute sub-stream URLs.
- * Only uses AKAMAI CDN (more reliable).
+ * CDN is detected from the stream URL host so Akamai gets an hdnea token
+ * and AWS/CloudFront gets a token= ticket, regardless of database order.
  */
 // In-memory cache for pre-fetched and rewritten m3u8 playlists
 const m3u8Cache = new Map();
 let m3u8Counter = 0;
 
 /**
- * Find the stored (untokened) Mako stream entry for a video id, from the
- * in-memory list or the database. Returns null when the id has no stream.
+ * Load stored (untokened) Mako streams for a video id from memory, or from
+ * the database when lazy loading has not filled them in yet. CDN is taken
+ * from the URL host so Supabase rows, which do not store CDN, are not all
+ * treated as Akamai.
  */
-async function findMakoEntry(id) {
-	// Try to get streams from in-memory list first (for ZIP-loaded content)
+async function loadMakoStreams(id) {
 	var baseStreams = await listSeries.getStreamsById(id);
 
-	// If not in memory, try loading from database (for database-loaded content)
 	if (!baseStreams || baseStreams.length === 0) {
-		logger.debug("findMakoEntry => Streams not in memory, querying database...");
+		logger.debug("loadMakoStreams => Streams not in memory, querying database...");
 		try {
 			if (databaseManager.supabase) {
 				const { data: streams } = await databaseManager.supabase
@@ -825,26 +641,32 @@ async function findMakoEntry(id) {
 				if (streams && streams.length > 0) {
 					baseStreams = streams.map(s => ({
 						url: s.url,
-						name: s.title || 'Stream',
-						cdn: 'AKAMAI' // Default to AKAMAI for database streams
+						name: s.title || 'Stream'
 					}));
-					logger.debug(`findMakoEntry => Found ${baseStreams.length} streams in database`);
+					logger.debug(`loadMakoStreams => Found ${baseStreams.length} streams in database`);
 				}
 			} else {
-				logger.debug("findMakoEntry => Database not available (ZIP fallback mode)");
+				logger.debug("loadMakoStreams => Database not available (ZIP fallback mode)");
 			}
 		} catch (error) {
-			logger.error(`findMakoEntry => Database query failed: ${error.message}`);
+			logger.error(`loadMakoStreams => Database query failed: ${error.message}`);
 		}
 	}
 
 	if (!baseStreams || baseStreams.length === 0) {
-		logger.warn("findMakoEntry => No streams found for: " + id);
-		return null;
+		logger.warn("loadMakoStreams => No streams found for: " + id);
+		return [];
 	}
 
-	// Use only AKAMAI CDN (first entry) - more reliable
-	return baseStreams.find(s => (s.cdn || "AKAMAI") === "AKAMAI") || baseStreams[0];
+	return orderedMakoStreams(baseStreams);
+}
+
+/**
+ * Preferred stored Mako stream: Akamai when present, otherwise AWS.
+ */
+async function findMakoEntry(id) {
+	const ordered = await loadMakoStreams(id);
+	return ordered[0] || null;
 }
 
 /**
@@ -855,39 +677,47 @@ async function findMakoEntry(id) {
 async function resolveMakoMasterUrl(id) {
 	logger.debug("resolveMakoMasterUrl => resolving master URL for: " + id);
 
-	var entry = await findMakoEntry(id);
-	if (!entry) {
+	var candidates = await loadMakoStreams(id);
+	if (!candidates.length) {
 		return null;
 	}
-	var cdnName = entry.cdn || "AKAMAI";
 
-	try {
-		// Step 1: Get entitlement ticket
-		var ticketUrl = MAKO.URL_ENTITLEMENT_SERVICES + "?et=gt&lp=" + encodeURIComponent(entry.url) + "&rv=" + cdnName;
-		logger.debug("resolveMakoMasterUrl => Fetching ticket from: " + ticketUrl);
-		var ticketObj = await fetchData(ticketUrl, true);
+	var lastFallback = null;
+	for (var i = 0; i < candidates.length; i++) {
+		var entry = candidates[i];
+		var cdnName = cdnForStream(entry);
+		lastFallback = { url: entry.url, tokened: false };
 
-		if (!ticketObj || !ticketObj.tickets || ticketObj.tickets.length === 0) {
-			logger.warn("resolveMakoMasterUrl => No ticket returned, using base URL");
-			return { url: entry.url, tokened: false };
+		try {
+			var ticketUrl = MAKO.URL_ENTITLEMENT_SERVICES + "?et=gt&lp=" + encodeURIComponent(entry.url) + "&rv=" + cdnName;
+			logger.debug("resolveMakoMasterUrl => Fetching " + cdnName + " ticket from: " + ticketUrl);
+			var ticketObj = await fetchData(ticketUrl, true);
+
+			if (!ticketObj || !ticketObj.tickets || ticketObj.tickets.length === 0) {
+				logger.warn("resolveMakoMasterUrl => No " + cdnName + " ticket returned");
+				continue;
+			}
+
+			var ticketRaw = ticketObj.tickets[0].ticket;
+			var ticket = decodeURIComponent(ticketRaw);
+			var resolvedUrl = ticketObj.tickets[0].url;
+			if (!resolvedUrl || resolvedUrl.startsWith("/")) {
+				resolvedUrl = entry.url;
+			}
+			var joiner = resolvedUrl.includes("?") ? "&" : "?";
+			var masterUrl = resolvedUrl + joiner + ticket;
+
+			logger.info("resolveMakoMasterUrl => Master URL: " + masterUrl);
+			logger.info("resolveMakoMasterUrl => URL has token: " + hasMakoToken(masterUrl));
+			if (hasMakoToken(masterUrl)) {
+				return { url: masterUrl, tokened: true };
+			}
+		} catch (e) {
+			logger.error("resolveMakoMasterUrl => " + cdnName + " error: " + e.message);
 		}
-
-		var ticketRaw = ticketObj.tickets[0].ticket;
-		var ticket = decodeURIComponent(ticketRaw);
-		var resolvedUrl = ticketObj.tickets[0].url;
-		if (!resolvedUrl || resolvedUrl.startsWith("/")) {
-			resolvedUrl = entry.url;
-		}
-		var masterUrl = resolvedUrl + "?" + ticket;
-
-		logger.info("resolveMakoMasterUrl => Master URL: " + masterUrl);
-		logger.info("resolveMakoMasterUrl => URL has token: " + masterUrl.includes("hdnea="));
-		return { url: masterUrl, tokened: masterUrl.includes("hdnea=") };
-
-	} catch (e) {
-		logger.error("resolveMakoMasterUrl => Error: " + e.message);
-		return { url: entry.url, tokened: false };
 	}
+
+	return lastFallback;
 }
 
 /**
@@ -927,27 +757,12 @@ builder.defineStreamHandler(async ({type, id}) => {
 
 	var streams = [];
 
-	// Handle IMDB ID (tt) lookups - convert to TMDB ID, then to local ID
-	if (id.startsWith("tt")) {
-		const parts = id.split(":");
-		const imdbId = parts[0];
-		const tmdbData = await imdbToTmdbId(imdbId, type);
-		if (tmdbData && tmdbData.tmdbId) {
-			const season = parts.length > 1 ? parts[1] : "1";
-			const episode = parts.length > 2 ? parts[2] : "1";
-			const tmdbId = "tmdb:" + tmdbData.tmdbId + ":" + season + ":" + episode;
-			const localId = await mapTmdbToLocalId(tmdbId, type);
-			if (localId) {
-				id = localId;
-			}
-		}
-	}
-
-	// Handle TMDB ID lookups - convert to local ID first
-	if (id.startsWith("tmdb:")) {
-		const localId = await mapTmdbToLocalId(id, type);
-		if (localId) {
-			id = localId; // Substitute ID so the rest of the switch statement catches the localized target
+	// Handle IMDb (tt) and TMDB ids. Stream requests are episode-level;
+	// a series-level id still maps to S1E1 so a play without S/E can start.
+	if (parseExternalId(id)) {
+		const resolved = await resolveExternalId(id, type, externalIdContext("stream"));
+		if (resolved && resolved.localId) {
+			id = resolved.localId;
 		} else {
 			return Promise.resolve({ streams: [] });
 		}
