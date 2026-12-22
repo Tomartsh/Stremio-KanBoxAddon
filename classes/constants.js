@@ -27,7 +27,8 @@ module.exports = {
         "stremio-live.zip",
         "stremio-reshet.zip",
         "stremio-kan88.zip",
-        "stremio-mako.zip"
+        "stremio-mako.zip",
+        "stremio-sport5.zip"
     ],
 
     SAVE_MODE: "local", // "local", "github", or "both"

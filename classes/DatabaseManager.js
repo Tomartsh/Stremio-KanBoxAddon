@@ -672,6 +672,7 @@ class DatabaseManager {
             'kanpodcasts': 'p',
             'mako': 'm',
             'reshet': 'r',
+            'sport5': 's',
             'livetv': 'tv'
         };
 
