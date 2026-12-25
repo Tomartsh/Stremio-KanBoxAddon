@@ -16,7 +16,8 @@ const ZIP_SUBTYPE_MAP = {
     'stremio-reshet': { subtype: 'r', type: 'series' },
     'stremio-kan88': { subtype: '8', type: 'Podcasts' },
     'stremio-mako': { subtype: 'm', type: 'series' },
-    'stremio-sport5': { subtype: 's', type: 'series' }
+    'stremio-sport5': { subtype: 's', type: 'series' },
+    'stremio-i24news': { subtype: 'i', type: 'series' }
 };
 
 // One ZIP can hold several subtypes. stremio-kanpodcasts.zip has Kan podcasts

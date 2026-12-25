@@ -680,6 +680,7 @@ class DatabaseManager {
             'mako': 'm',
             'reshet': 'r',
             'sport5': 's',
+            'i24news': 'i',
             'livetv': 'tv'
         };
 
