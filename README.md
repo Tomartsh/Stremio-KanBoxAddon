@@ -18,6 +18,14 @@ Then follow one path:
 
 When you finish, you paste `https://YOUR-URL/manifest.json` into Stremio and click Install.
 
+## Live TV and the daily guide
+
+`שידורים חיים` lists the built-in live channels, including Reshet 13 FAST channels (Comedy, Nofesh, Reality), Channel 9, Channel 16, Sport 5 Studio, and Walla. Each channel can offer a primary stream and one or more backups, so a failed playlist still leaves another choice on the stream list. Channel 14 stays live-only.
+
+The addon downloads the free daily Israeli guide from `https://raw.githubusercontent.com/fishenzon-epg/EPG/main/epg.json.zip`, keeps it in memory, and refreshes it at most once every six hours. Catalog and detail descriptions then add **Now Playing** and **Up Next** in Asia/Jerusalem time. If the guide cannot be fetched, Live TV still loads with the original channel descriptions.
+
+`classes/liveChannels.js` seeds any live channel that Supabase or the ZIP fallback did not load, so the new channels appear even before `Stremio-KanBoxRepos/classes/LiveTV.js` writes matching `livetv` rows.
+
 ## New series and new reality
 
 The manifest lists three series catalogs first: `סדרות חדשות`, `ריאליטי חדש`, and `סגנון חיים`. Each one gathers Kan Digital, Mako, and Reshet series whose newest episode was released in the last 180 days, newest first. Kan Archive, Kan Kids, Kan Teens, Kan podcasts, Kan 88, and live TV stay in their own catalogs.
@@ -61,6 +69,6 @@ Example (placeholder values):
   "fallbackCount": 1,
   "startedAt": "2026-01-01T00:00:00.000Z",
   "uptimeSeconds": 42,
-  "version": "1.2.0"
+  "version": "1.3.0"
 }
 ```

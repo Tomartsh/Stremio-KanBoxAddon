@@ -14,6 +14,7 @@ const { zipFilesToLoad, seriesEntriesFromZipJson, seriesArtwork, applyZipSubtype
 const { podcastSubtypesForCatalog, usesOnDemandStreams } = require("./classes/podcastCatalogs");
 const { ensureLiveChannels } = require("./classes/liveChannels");
 const { isLiveChannelId, resolveLiveStreams } = require("./classes/liveStreamResolver");
+const { ensureEpg } = require("./classes/liveEpg");
 const { repairTitle } = require("./classes/repairTitle");
 const { currentOrigin } = require("./classes/requestOrigin");
 const { orderedMakoStreams, cdnForStream, hasMakoToken } = require("./classes/makoCdn");
@@ -49,7 +50,7 @@ const dataReady = getJSONFile().catch(error => {
 // Docs: https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/api/responses/manifest.md
 const manifest = {
 	"id": "community.StremioIsraeliTV",
-	"version": "1.2.0",
+	"version": "1.3.0",
     "logo": "https://raw.githubusercontent.com/tomartsh/Stremio-KanBoxAddon/main/assets/IdanPlus.jpg",
 		"catalogs": [
 			// סדרות חדשות and ריאליטי חדש, ahead of the per-channel catalogs.
@@ -414,6 +415,8 @@ async function matchesInCatalogOrder(sortedMetas, subtype, search, limit) {
 	switch(type) {
 		case "tv":
 			// Keep existing behavior: live TV browsing (no TMDB search).
+			// The daily guide is cached; a failed fetch leaves descriptions unchanged.
+			await ensureEpg({ logger });
 			metas = listSeries.getMetasByType("tv");
 			break;
 	       case "series":
@@ -538,6 +541,10 @@ builder.defineMetaHandler(async ({type, id}) => {
 			logger.debug("defineMetaHandler => No local mapping found for TMDB ID: " + originalRequestId);
 			return Promise.resolve({ meta: null });
 		}
+	}
+
+	if (isLiveChannelId(id)) {
+		await ensureEpg({ logger });
 	}
 
 	var meta = await listSeries.getMetaById(id);
@@ -937,6 +944,7 @@ async function getJSONFile(){
         recordLoadStatus(() => loadStatus.noteDatabaseSuccess());
         ensureLiveChannels(listSeries);
         listSeries.sortLoadedCatalogs();
+        ensureEpg({ logger }).catch(() => {});
         return;
     } catch (error) {
         logger.warn(`getJSONFile => Database load failed: ${error.message}`);
@@ -1008,6 +1016,7 @@ async function getJSONFile(){
     logger.info("getJSONFile => Completed loading from ZIP files (fallback mode)");
     ensureLiveChannels(listSeries);
     listSeries.sortLoadedCatalogs();
+    ensureEpg({ logger }).catch(() => {});
 }
 
 async function reloadCatalogFromDatabase() {
@@ -1016,6 +1025,7 @@ async function reloadCatalogFromDatabase() {
     await loadDataFromDatabase(pending);
     ensureLiveChannels(pending);
     pending.sortLoadedCatalogs();
+    ensureEpg({ logger }).catch(() => {});
     listSeries.replaceSeriesList(pending.getList());
     recordLoadStatus(() => loadStatus.noteDatabaseSuccess());
 }

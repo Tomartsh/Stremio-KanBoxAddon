@@ -3,6 +3,11 @@ const assert = require("node:assert/strict");
 
 const srList = require("../classes/srList");
 const { LIVE_CHANNELS, ensureLiveChannels, repairLivePoster } = require("../classes/liveChannels");
+const { resetEpgCache } = require("../classes/liveEpg");
+
+test.beforeEach(() => {
+    resetEpgCache();
+});
 
 function addDatabaseShapedChannel(list, overrides = {}) {
     const id = overrides.id || "il_kanTV_04";
@@ -119,7 +124,7 @@ test("missing live channels are seeded with the existing il_* ids", () => {
         assert.equal(meta.behaviorHints.isLive, true);
     }
     const byId = Object.fromEntries(metas.map(meta => [meta.id, meta]));
-    for (const id of ["il_makoTV_01", "il_24newsHeb_01", "il_24newsEng_01", "il_24newsFrn_01", "il_24newsArb_01", "il_makoTV_erets"]) {
+    for (const id of ["il_makoTV_01", "il_24newsHeb_01", "il_24newsEng_01", "il_24newsFrn_01", "il_24newsArb_01", "il_makoTV_erets", "il_14TV_01", "il_walla_live_01", "il_13comedy_01", "il_13nofesh_01", "il_13reality_01", "il_9TV_01", "il_16TV_01", "il_sport5_studio_01"]) {
         assert.ok(byId[id], "missing " + id);
     }
     assert.equal(byId.il_makoTV_01.name, "קשת 12");

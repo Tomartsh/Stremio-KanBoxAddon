@@ -20,6 +20,11 @@ const MAKO_HOST = "https://mako-streaming.akamaized.net";
 const MAKO_ENTITLEMENT = "https://mass.mako.co.il/ClicksStatistics/entitlementsServicesV2.jsp";
 const MAKO_REFERER = "https://www.mako.co.il/";
 const CHANNEL14_API = "https://insight-api-channel14.univtec.com/cms/interface/channels/play?relations=true&filter=guid||$eq||b676b906-5625-48af-a331-11a5d22e151b";
+const SPORT5_DATA_URL = "https://radio.sport5.co.il/data/data.json";
+const SPORT5_STUDIO_FALLBACK = "https://rgelive.akamaized.net/hls/live/2043151/radiolive/playlist.m3u8";
+const SPORT5_CACHE_MS = 10 * 60 * 1000;
+
+let sport5StudioCache = { url: null, fetchedAt: 0 };
 
 function direct(name, links) {
     return { kind: "direct", name, links };
@@ -57,6 +62,8 @@ const LIVE_STREAM_SOURCES = {
         { title: "קשת 12 - גיבוי", path: "/stream/hls/live/2033791/k12n12wad/index.m3u8" },
         { title: "קשת 12 - גיבוי 2", path: "/stream/hls/live/2033791/k12dvr/index.m3u8" },
         { title: "קשת 12 - גיבוי 3", path: "/n12/hls/live/20000821/k12rh/index.m3u8" },
+        { title: "קשת 12 - גיבוי 4", path: "/stream/hls/live/20000821/k12rh-dvr/index.m3u8" },
+        { title: "קשת 12 - גיבוי 5", path: "/k12dvr/index.m3u8?b-in-range=0-5600", host: "https://d2249b6f08tjt0.cloudfront.net", cdn: "AWS" },
         { title: "קשת 12 - לקויי שמיעה", path: "/k12cc/index.m3u8?b-in-range=0-1800", host: "https://d2249b6f08tjt0.cloudfront.net", cdn: "AWS" }
     ]),
     il_24_01: mako("ערוץ 24", [
@@ -98,8 +105,9 @@ const LIVE_STREAM_SOURCES = {
         name: "עכשיו 14",
         api: CHANNEL14_API,
         links: [
-            { title: "עכשיו 14", url: "https://ch14channel14.encoders.immergo.tv/app/2/streamPlaylist.m3u8" },
-            { title: "עכשיו 14 - גיבוי", url: "https://r.il.cdn-redge.media/livehls/oil/ch14/live/ch14/live.livx/playlist.m3u8?dvr=21600000&bitrate=5692000&audioId=1&videoId=0" }
+            { title: "עכשיו 14", url: "https://ch14channel14-cdn.encoders.immergo.tv/2/streamPlaylist.m3u8" },
+            { title: "עכשיו 14 - גיבוי", url: "https://ch14channel14.encoders.immergo.tv/app/2/streamPlaylist.m3u8" },
+            { title: "עכשיו 14 - גיבוי 2", url: "https://r.il.cdn-redge.media/livehls/oil/ch14/live/ch14/live.livx/playlist.m3u8?dvr=21600000&bitrate=5692000&audioId=1&videoId=0" }
         ]
     },
     il_10_live_01: direct("ערוץ 10", [
@@ -109,7 +117,12 @@ const LIVE_STREAM_SOURCES = {
     // playlist directly avoids a client that attaches a User-Agent hint and
     // then fails the master. Segments are relative and need no Referer.
     il_ynetTv_01: direct("ynet", [
-        { title: "Ynet Live", url: "https://ynet-live-01.ynet-pic1.yit.co.il/ynet/live_720.m3u8" }
+        { title: "Ynet Live", url: "https://ynet-live-01.ynet-pic1.yit.co.il/ynet/live_720.m3u8" },
+        { title: "Ynet Live - גיבוי", url: "https://ynet-live-01.ynet-pic1.yit.co.il/ynet/live.m3u8" },
+        { title: "Ynet Live - גיבוי 2", url: "https://ynet-live-02.ynet-pic1.yit.co.il/ynet/live_720.m3u8" }
+    ]),
+    il_walla_live_01: direct("וואלה", [
+        { title: "וואלה NEWS", url: "https://live.wcdn.co.il/news/prog_index.m3u8" }
     ]),
     il_24newsHeb_01: direct("i24 עברית", [
         { title: "i24 עברית", url: "https://i24newshebrew-cdn.encoders.immergo.tv/master.m3u8" }
@@ -122,7 +135,32 @@ const LIVE_STREAM_SOURCES = {
     ]),
     il_24newsArb_01: direct("i24 العربية", [
         { title: "i24 العربية", url: "https://i24newsarabic-cdn.encoders.immergo.tv/master.m3u8" }
-    ])
+    ]),
+    il_13comedy_01: direct("13 קומדיות", [
+        { title: "13 ערוץ הקומדיות", url: "https://d15ds134q59udk.cloudfront.net/out/v1/fbba879221d045598540ee783b140fe2/index.m3u8" }
+    ]),
+    il_13nofesh_01: direct("ערוץ הנופש", [
+        { title: "ערוץ הנופש", url: "https://d1yd8hohnldm33.cloudfront.net/out/v1/19dee23c2cc24f689bd4e1288661ee0c/index.m3u8" }
+    ]),
+    il_13reality_01: direct("ערוץ הריאליטי", [
+        { title: "ערוץ הריאליטי", url: "https://d2dffl3588mvfk.cloudfront.net/out/v1/d8e15050ca4148aab0ee387a5e2eb46b/index.m3u8" }
+    ]),
+    il_9TV_01: direct("ערוץ 9", [
+        { title: "ערוץ 9", url: "https://contact.gostreaming.tv/Con-11/index.m3u8" }
+    ]),
+    il_16TV_01: direct("ערוץ 16", [
+        { title: "ערוץ 16", url: "https://ch16israel-cdn.encoders.immergo.tv/2/streamPlaylist.m3u8" },
+        { title: "ערוץ 16 - גיבוי", url: "https://r.il.cdn-redge.media/livehls/oil/freetv/live/channel16/live.livx/playlist.m3u8" }
+    ]),
+    il_sport5_studio_01: {
+        kind: "sport5",
+        name: "ספורט 5 אולפן",
+        dataUrl: SPORT5_DATA_URL,
+        fallbackUrl: SPORT5_STUDIO_FALLBACK,
+        links: [
+            { title: "ספורט 5 אולפן - גיבוי", url: "https://r.il.cdn-redge.media/livehls/oil/freetv/live/sport_5/live.livx/playlist.m3u8" }
+        ]
+    }
 };
 
 function isLiveChannelId(id) {
@@ -191,6 +229,60 @@ async function resolveMakoVariant(variant, channelName, httpGet) {
     });
 }
 
+function resetSport5Cache() {
+    sport5StudioCache = { url: null, fetchedAt: 0 };
+}
+
+function cleanSport5StudioUrl(value) {
+    if (!value || typeof value !== "string") return null;
+    const cleaned = value.replace("https://nekot.sport5.co.il:10000?", "").trim();
+    return cleaned.startsWith("http") ? cleaned : null;
+}
+
+async function resolveSport5StudioUrl(source, httpGet, now) {
+    if (sport5StudioCache.url && (now - sport5StudioCache.fetchedAt) < SPORT5_CACHE_MS) {
+        return sport5StudioCache.url;
+    }
+    try {
+        const response = await httpGet(source.dataUrl, {
+            headers: {
+                "User-Agent": BROWSER_UA,
+                Accept: "application/json, text/plain, */*",
+                Referer: "https://radio.sport5.co.il"
+            }
+        });
+        const studio = cleanSport5StudioUrl(response && response.data && response.data.studioUrl);
+        if (studio) {
+            sport5StudioCache = { url: studio, fetchedAt: now };
+            return studio;
+        }
+    } catch (error) {
+        // The static fallback below still plays when the radio JSON is down.
+    }
+    return sport5StudioCache.url || source.fallbackUrl;
+}
+
+async function resolveSport5(source, httpGet, now) {
+    const streams = [];
+    const studio = await resolveSport5StudioUrl(source, httpGet, now);
+    if (studio) {
+        streams.push(toStream({
+            url: studio,
+            name: source.name,
+            title: source.name
+        }));
+    }
+    for (const link of source.links) {
+        if (streams.some(stream => stream.url === link.url)) continue;
+        streams.push(toStream({
+            url: link.url,
+            name: source.name,
+            title: link.title
+        }));
+    }
+    return streams;
+}
+
 async function resolveChannel14(source, httpGet) {
     const streams = [];
     try {
@@ -225,7 +317,7 @@ async function resolveChannel14(source, httpGet) {
 
 /**
  * @param {string} id live channel id, for example il_kanTV_04
- * @param {{ httpGet?: Function, logger?: object }} [deps]
+ * @param {{ httpGet?: Function, logger?: object, now?: number }} [deps]
  * @returns {Promise<object[]>} Stremio stream objects
  */
 async function resolveLiveStreams(id, deps = {}) {
@@ -233,6 +325,7 @@ async function resolveLiveStreams(id, deps = {}) {
     if (!source) return [];
     const httpGet = deps.httpGet || defaultHttpGet;
     const logger = deps.logger;
+    const now = deps.now != null ? deps.now : Date.now();
     let streams = [];
 
     try {
@@ -253,6 +346,8 @@ async function resolveLiveStreams(id, deps = {}) {
             }
         } else if (source.kind === "channel14") {
             streams = await resolveChannel14(source, httpGet);
+        } else if (source.kind === "sport5") {
+            streams = await resolveSport5(source, httpGet, now);
         }
     } catch (error) {
         if (logger) logger.error("resolveLiveStreams => " + id + ": " + error.message);
@@ -267,6 +362,9 @@ module.exports = {
     MAKO_ENTITLEMENT,
     MAKO_HOST,
     MAKO_UA,
+    SPORT5_DATA_URL,
+    SPORT5_STUDIO_FALLBACK,
     isLiveChannelId,
-    resolveLiveStreams
+    resolveLiveStreams,
+    resetSport5Cache
 };
