@@ -681,6 +681,7 @@ class DatabaseManager {
             'reshet': 'r',
             'sport5': 's',
             'i24news': 'i',
+            'ch9': '9',
             'livetv': 'tv'
         };
 
