@@ -677,6 +677,7 @@ class DatabaseManager {
             'kanteens': '`n',
             'kan88': '8',
             'kanpodcasts': 'p',
+            'kankidspodcasts': 'h',
             'mako': 'm',
             'reshet': 'r',
             'sport5': 's',
@@ -749,8 +750,8 @@ class DatabaseManager {
             // Map scraper to expected subtype code
             // Prefer scraper mapping over database subtype field (which may be outdated)
             const scraper = (series.scraper || 'unknown').toLowerCase().trim();
-            // kanpodcasts is the exception: it holds "p" and "h" (kids podcasts)
-            // per series, so the stored subtype is kept.
+            // kanpodcasts may still hold a leftover "h" on older rows, so the
+            // stored subtype is kept. kankidspodcasts always maps to "h".
             const subtype = scraper === 'kanpodcasts'
                 ? kanPodcastsSubtype(series.subtype)
                 : (scraperToSubtype[scraper] || series.subtype || scraper);

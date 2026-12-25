@@ -12,6 +12,7 @@ const ZIP_SUBTYPE_MAP = {
     'stremio-kankids': { subtype: 'k', type: 'series' },
     'stremio-kanteens': { subtype: '`n', type: 'series' },
     'stremio-kanpodcasts': { subtype: 'p', type: 'Podcasts' },
+    'stremio-kankidspodcasts': { subtype: 'h', type: 'Podcasts' },
     'stremio-live': { subtype: 'tv', type: 'tv' },
     'stremio-reshet': { subtype: 'r', type: 'series' },
     'stremio-kan88': { subtype: '8', type: 'Podcasts' },
@@ -21,10 +22,10 @@ const ZIP_SUBTYPE_MAP = {
     'stremio-ch9': { subtype: '9', type: 'series' }
 };
 
-// One ZIP can hold several subtypes. stremio-kanpodcasts.zip has Kan podcasts
-// ("p") and the kids podcasts ("h", הסכתים לילדים), set per series by the
-// scraper. Those values are kept; anything else, or none, becomes the
-// mapped default.
+// One ZIP can hold several subtypes. An older stremio-kanpodcasts.zip still
+// has Kan podcasts ("p") and leftover kids podcasts ("h", הסכתים לילדים).
+// Those values are kept; anything else, or none, becomes the mapped default.
+// stremio-kankidspodcasts.zip is loaded after it and maps every series to "h".
 const ZIP_PRESERVED_SUBTYPES = {
     'stremio-kanpodcasts': KAN_PODCASTS_SUBTYPES
 };
