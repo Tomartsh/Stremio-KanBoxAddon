@@ -8,7 +8,10 @@ const {
     LIVE_STREAM_SOURCES,
     MAKO_ENTITLEMENT,
     MAKO_HOST,
-    resolveLiveStreams
+    SPORT5_DATA_URL,
+    SPORT5_STUDIO_FALLBACK,
+    resolveLiveStreams,
+    resetSport5Cache
 } = require("../classes/liveStreamResolver");
 
 function ticketFor(url) {
@@ -28,6 +31,9 @@ function mockHttpGet(overrides = {}) {
         if (url.includes("entitlementsServicesV2.jsp")) return ticketFor(url);
         if (url.includes("insight-api-channel14")) {
             return { status: 200, data: { vod: { hlsStream: "https://ch14.example/api.m3u8" } } };
+        }
+        if (url === SPORT5_DATA_URL || url.includes("radio.sport5.co.il/data/data.json")) {
+            return { status: 200, data: { studioUrl: "https://rgelive.akamaized.net/hls/live/2043151/radiolive/playlist.m3u8" } };
         }
         throw new Error("unexpected url " + url);
     };
@@ -104,11 +110,12 @@ test("direct channels are plain URLs, with Reshet's relative playlist first", as
     assert.ok(!reshet.some(stream => stream.url.includes("g-mana.live")));
 
     const ynet = await resolveLiveStreams("il_ynetTv_01", { httpGet: mockHttpGet() });
-    assert.equal(ynet.length, 1);
+    assert.equal(ynet.length, 3);
     assert.equal(ynet[0].url, "https://ynet-live-01.ynet-pic1.yit.co.il/ynet/live_720.m3u8");
-    assert.equal(ynet[0].behaviorHints.bingeGroup, "kanbox-il_ynetTv_01");
-    assert.equal(ynet[0].behaviorHints.notWebReady, undefined);
-    assert.equal(ynet[0].behaviorHints.proxyHeaders, undefined);
+    assert.equal(ynet[1].url, "https://ynet-live-01.ynet-pic1.yit.co.il/ynet/live.m3u8");
+    assert.match(ynet[1].title, /גיבוי/);
+    assert.equal(ynet[0].behaviorHints, undefined);
+    assert.equal(ynet[2].behaviorHints, undefined);
 
     const hebrew = await resolveLiveStreams("il_24newsHeb_01", { httpGet: mockHttpGet() });
     assert.equal(hebrew.length, 1);
@@ -127,8 +134,9 @@ test("Channel 14 prefers the API playlist and still offers direct backups", asyn
     const fallback = await resolveLiveStreams("il_14TV_01", {
         httpGet: async () => { throw new Error("api down"); }
     });
-    assert.equal(fallback.length, 2);
-    assert.match(fallback[0].url, /^https:\/\/ch14channel14\.encoders\.immergo\.tv\//);
+    assert.equal(fallback.length, 3);
+    assert.equal(fallback[0].url, "https://ch14channel14-cdn.encoders.immergo.tv/2/streamPlaylist.m3u8");
+    assert.match(fallback[1].url, /^https:\/\/ch14channel14\.encoders\.immergo\.tv\//);
 });
 
 test("live catalog, meta, and Kan 88 expire before a Mako token", () => {
@@ -162,6 +170,63 @@ test("an empty Kan 88 ZIP contributes no series", () => {
     const filled = seriesEntriesFromZipJson({ data: { show: { id: "il_kan_kan88_1", name: "שעה" } } });
     assert.equal(filled.length, 1);
     assert.equal(filled[0].id, "il_kan_kan88_1");
+});
+
+test("new live channels and restored Walla resolve HLS playlist URLs", async () => {
+    resetSport5Cache();
+    const comedy = await resolveLiveStreams("il_13comedy_01", { httpGet: mockHttpGet() });
+    assert.equal(comedy[0].url, "https://d15ds134q59udk.cloudfront.net/out/v1/fbba879221d045598540ee783b140fe2/index.m3u8");
+    assert.equal(comedy[0].behaviorHints.bingeGroup, "kanbox-il_13comedy_01");
+
+    const nofesh = await resolveLiveStreams("il_13nofesh_01", { httpGet: mockHttpGet() });
+    assert.match(nofesh[0].url, /d1yd8hohnldm33\.cloudfront\.net/);
+
+    const reality = await resolveLiveStreams("il_13reality_01", { httpGet: mockHttpGet() });
+    assert.match(reality[0].url, /d2dffl3588mvfk\.cloudfront\.net/);
+
+    const channel9 = await resolveLiveStreams("il_9TV_01", { httpGet: mockHttpGet() });
+    assert.equal(channel9[0].url, "https://contact.gostreaming.tv/Con-11/index.m3u8");
+
+    const channel16 = await resolveLiveStreams("il_16TV_01", { httpGet: mockHttpGet() });
+    assert.equal(channel16.length, 2);
+    assert.equal(channel16[0].url, "https://ch16israel-cdn.encoders.immergo.tv/2/streamPlaylist.m3u8");
+    assert.match(channel16[1].title, /גיבוי/);
+
+    const walla = await resolveLiveStreams("il_walla_live_01", { httpGet: mockHttpGet() });
+    assert.equal(walla[0].url, "https://live.wcdn.co.il/news/prog_index.m3u8");
+
+    const sport5 = await resolveLiveStreams("il_sport5_studio_01", { httpGet: mockHttpGet() });
+    assert.equal(sport5[0].url, SPORT5_STUDIO_FALLBACK);
+    assert.match(sport5[1].url, /sport_5\/live\.livx\/playlist\.m3u8/);
+});
+
+test("Sport 5 studio falls back when the radio JSON is unavailable and caches a good URL", async () => {
+    resetSport5Cache();
+    let calls = 0;
+    const failing = async (url) => {
+        calls += 1;
+        throw new Error("sport5 down " + url);
+    };
+    const fallback = await resolveLiveStreams("il_sport5_studio_01", { httpGet: failing, now: 1_000 });
+    assert.equal(fallback[0].url, SPORT5_STUDIO_FALLBACK);
+    assert.equal(calls, 1);
+
+    resetSport5Cache();
+    calls = 0;
+    const httpGet = async () => {
+        calls += 1;
+        return { status: 200, data: { studioUrl: "https://rgelive.akamaized.net/hls/live/2043151/radiolive/playlist.m3u8" } };
+    };
+    await resolveLiveStreams("il_sport5_studio_01", { httpGet, now: 5_000 });
+    await resolveLiveStreams("il_sport5_studio_01", { httpGet, now: 6_000 });
+    assert.equal(calls, 1);
+});
+
+test("Keshet 12 includes the Idan Plus k12rh-dvr and CloudFront DVR backups", async () => {
+    const streams = await resolveLiveStreams("il_makoTV_01", { httpGet: mockHttpGet() });
+    assert.ok(streams.some(stream => stream.url.includes("/k12rh-dvr/")));
+    assert.ok(streams.some(stream => stream.url.includes("d2249b6f08tjt0.cloudfront.net/k12dvr/")));
+    assert.ok(streams.length >= 6);
 });
 
 test("Mako evrideo channels resolve a single tokenized playlist", async () => {

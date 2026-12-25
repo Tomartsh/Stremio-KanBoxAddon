@@ -4,7 +4,7 @@
 	"description": "Kan Digital and live broadcast",
 	"scripts": {
 		"start": "node server.js",
-		"test": "node --test"
+		"test": "node --test --test-concurrency=1"
 	},
 	"engines": {
 		"node": ">=18.x"
