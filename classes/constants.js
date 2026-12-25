@@ -24,6 +24,7 @@ module.exports = {
         "stremio-kankids.zip",
         "stremio-kanteens.zip",
         "stremio-kanpodcasts.zip",
+        "stremio-kankidspodcasts.zip",
         "stremio-live.zip",
         "stremio-reshet.zip",
         "stremio-kan88.zip",

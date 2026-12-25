@@ -5,7 +5,8 @@
 // Stremio catalog id -> dataset subtypes.
 // Kan 88 is subtype "8" (DatabaseManager scraper kan88). Also accept
 // "kan88" and "88" in case rows were stored under the database key.
-// KanKidsPods (הסכתים לילדים) is subtype "h"; KanPodcasts is "p".
+// KanKidsPods (הסכתים לילדים) is subtype "h", published by the
+// kankidspodcasts scraper. KanPodcasts is "p".
 const PODCAST_CATALOG_SUBTYPES = {
     KanPodcasts: ["p"],
     Kan88: ["8", "kan88", "88"],
@@ -19,9 +20,9 @@ function podcastSubtypesForCatalog(catalogId) {
         : null;
 }
 
-// The kanpodcasts scraper publishes two subtypes: "p" (Kan podcasts) and "h"
-// (kids podcasts, הסכתים לילדים), chosen per series. A stored value outside
-// these two, or none, is "p".
+// The kanpodcasts scraper now publishes "p". Older rows and ZIP exports may
+// still carry "h" for kids podcasts. A stored value outside these two, or
+// none, is "p". Kids podcasts from the kankidspodcasts scraper map to "h".
 const KAN_PODCASTS_SUBTYPES = ["p", "h"];
 
 function kanPodcastsSubtype(stored) {

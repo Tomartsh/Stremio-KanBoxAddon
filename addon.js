@@ -821,27 +821,35 @@ builder.defineStreamHandler(async ({type, id}) => {
 		streams = await resolveMakoStreams(id);
 
 	} else if (usesOnDemandStreams(id)) {
-		// Kan Digital, Podcasts & Kan88: streams are not pre-fetched, resolve on-demand
-		const video = await listSeries.getVideoById(id);
-		if (video && video.episodeLink) {
-			logger.info("defineStreamHandler => Resolving stream on-demand from: " + video.episodeLink);
-			const resolvedStream = await resolveStreamUrl(video.episodeLink);
-			if (resolvedStream && resolvedStream.url) {
-				streams = [{
-					url: resolvedStream.url,
-					name: "Israeli Channels",
-					title: resolvedStream.title || video.title || video.name,
-					behaviorHints: {
-						default: true,          // Mark as preferred stream
-						bingeGroup: "kanDigital" // Group episodes for seamless binge-watching
-					}
-				}];
-				logger.info("defineStreamHandler => Resolved stream for: " + (video.title || video.name));
-			} else {
-				logger.warn("defineStreamHandler => Failed to resolve stream for: " + id);
-			}
+		// Kan Kids Podcasts publish stored Omny MP3 URLs. Prefer those when
+		// present so playback skips episode-page scraping and video tokens.
+		// Kan Digital, adult Kan podcasts, and Kan88 still resolve on demand
+		// when no stream was stored.
+		const stored = await listSeries.getStreamsById(id);
+		if (stored && stored.length > 0) {
+			streams = stored;
 		} else {
-			logger.warn("defineStreamHandler => No episodeLink found for video: " + id);
+			const video = await listSeries.getVideoById(id);
+			if (video && video.episodeLink) {
+				logger.info("defineStreamHandler => Resolving stream on-demand from: " + video.episodeLink);
+				const resolvedStream = await resolveStreamUrl(video.episodeLink);
+				if (resolvedStream && resolvedStream.url) {
+					streams = [{
+						url: resolvedStream.url,
+						name: "Israeli Channels",
+						title: resolvedStream.title || video.title || video.name,
+						behaviorHints: {
+							default: true,          // Mark as preferred stream
+							bingeGroup: "kanDigital" // Group episodes for seamless binge-watching
+						}
+					}];
+					logger.info("defineStreamHandler => Resolved stream for: " + (video.title || video.name));
+				} else {
+					logger.warn("defineStreamHandler => Failed to resolve stream for: " + id);
+				}
+			} else {
+				logger.warn("defineStreamHandler => No episodeLink found for video: " + id);
+			}
 		}
 
 	} else {
@@ -1024,7 +1032,8 @@ async function getJSONFile(){
                     }
 
                     // Subtype/type from the ZIP filename mapping fix incorrect scraped data.
-                    // stremio-kanpodcasts keeps each series' own "p" or "h".
+                    // stremio-kanpodcasts keeps each series' own "p" or leftover "h".
+                    // stremio-kankidspodcasts maps every series to "h".
                     applyZipSubtype(value, zipBaseName);
 
                     const artwork = seriesArtwork(value);
