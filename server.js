@@ -46,7 +46,7 @@ const server = app.listen(PORT, () => {
 // and reload from the database only when it has changed.
 addonModule.startDailyCatalogCheck();
 
-// Keep the process alive (Node.js v22+ compatibility)
+// Keep the process alive (Node.js v24 LTS)
 // Prevents exit when initial async operations complete
 const keepAlive = setInterval(() => {
 	// This interval keeps the event loop alive

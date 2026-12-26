@@ -1,5 +1,5 @@
-# Node 22 satisfies package.json engines.node (>=18).
-FROM node:22-bookworm-slim
+# Node 24 LTS matches package.json engines.node (24.x) and ships npm 11.
+FROM node:24-bookworm-slim
 
 WORKDIR /app
 
