@@ -16,8 +16,16 @@ const {
     matchedChannelCount,
     resetEpgCache,
     setEpgDataForTests,
-    getEpgCacheSnapshot
+    getEpgCacheSnapshot,
+    unixSecondsToIsoUtc,
+    israelWallClockToIsoUtc,
+    parseGuideDate,
+    toProgrammeVideo,
+    programmesForEpgId,
+    programmesOverlappingUtcDay,
+    nearbyProgrammes
 } = require("../classes/liveEpg");
+const { shapeLiveGuideMeta, liveChannelIdFromRequest } = require("../classes/liveChannels");
 
 function zipWithGuide(guide) {
     const zip = new AdmZip();
@@ -179,7 +187,12 @@ test("catalog and meta descriptions include Now Playing when the guide is cached
 
     const detail = await list.getMetaById("il_kanTV_04");
     assert.match(detail.description, /Now Playing: /);
-    assert.equal(detail.behaviorHints.defaultVideoId, "il_kanTV_04");
+    assert.equal(detail.behaviorHints.defaultVideoId, undefined);
+    assert.equal(detail.behaviorHints.hasScheduledVideos, true);
+    assert.ok(detail.videos.length >= 1);
+    assert.equal(detail.videos[0].startTime.endsWith("Z"), true);
+    assert.ok(detail.videos[0].endTime > detail.videos[0].startTime);
+    assert.equal(detail.videos[0].streams, undefined);
 });
 
 test("guide matching counts live channels that have an epgId in the JSON", () => {
@@ -187,4 +200,88 @@ test("guide matching counts live channels that have an epgId in the JSON", () =>
     assert.ok(liveEpgIds().includes("13comedy"));
     assert.equal(matchedChannelCount(liveEpgIds(), WINTER_GUIDE), 2);
     assert.ok(LIVE_CHANNELS.some(channel => channel.id === "il_ynetTv_01" && !channel.epgId));
+});
+
+test("Unix guide times become ISO 8601 UTC and Israel wall clocks honour IST and IDT", () => {
+    const winterStart = unixAt(2026, 1, 15, 9, 0);
+    const summerStart = unixAt(2026, 7, 15, 21, 0);
+    assert.equal(unixSecondsToIsoUtc(winterStart), "2026-01-15T07:00:00.000Z");
+    assert.equal(unixSecondsToIsoUtc(summerStart), "2026-07-15T18:00:00.000Z");
+    assert.equal(israelWallClockToIsoUtc(2026, 1, 15, 9, 0, 0), "2026-01-15T07:00:00.000Z");
+    assert.equal(israelWallClockToIsoUtc(2026, 7, 15, 21, 0, 0), "2026-07-15T18:00:00.000Z");
+    assert.equal(unixSecondsToIsoUtc(NaN), null);
+});
+
+test("programme videos keep endTime strictly after startTime and drop inverted rows", () => {
+    const video = toProgrammeVideo("il_kanTV_04", WINTER_GUIDE["11"][0]);
+    assert.equal(video.id, "il_kanTV_04:epg:2026-01-15T07:00:00.000Z");
+    assert.equal(video.title, "קפה שישי");
+    assert.equal(video.released, video.startTime);
+    assert.equal(video.startTime, "2026-01-15T07:00:00.000Z");
+    assert.equal(video.endTime, "2026-01-15T08:00:00.000Z");
+    assert.equal(video.runtime, "60 min");
+    assert.equal(video.releaseInfo, "2026");
+    assert.equal(video.streams, undefined);
+
+    assert.equal(toProgrammeVideo("il_kanTV_04", { start: 100, end: 100, name: "bad" }), null);
+    assert.equal(toProgrammeVideo("il_kanTV_04", { start: 200, end: 100, name: "inverted" }), null);
+});
+
+test("UTC day overlap keeps programmes that cross midnight and drops the rest", () => {
+    const overnight = {
+        "11": [
+            {
+                start: unixAt(2026, 1, 15, 1, 0),
+                end: unixAt(2026, 1, 15, 3, 0),
+                name: "לילה",
+                description: "משדר לילה"
+            },
+            {
+                start: unixAt(2026, 1, 16, 10, 0),
+                end: unixAt(2026, 1, 16, 11, 0),
+                name: "בוקר"
+            }
+        ]
+    };
+    const videos = programmesForEpgId("il_kanTV_04", "11", overnight);
+    assert.equal(videos.length, 2);
+    assert.equal(videos[0].overview, "משדר לילה");
+
+    // 01:00-03:00 Israel winter is 2026-01-14T23:00:00.000Z to 2026-01-15T01:00:00.000Z
+    const jan14 = programmesOverlappingUtcDay(videos, "2026-01-14");
+    const jan15 = programmesOverlappingUtcDay(videos, "2026-01-15");
+    const jan16 = programmesOverlappingUtcDay(videos, "2026-01-16");
+    assert.equal(jan14.length, 1);
+    assert.equal(jan14[0].title, "לילה");
+    assert.equal(jan15.length, 1);
+    assert.equal(jan16.length, 1);
+    assert.equal(jan16[0].title, "בוקר");
+    assert.equal(parseGuideDate("2026-01-15").startIso, "2026-01-15T00:00:00.000Z");
+    assert.equal(parseGuideDate("15-01-2026"), null);
+});
+
+test("guide meta lists that UTC day's programmes and programme ids map back to the channel", () => {
+    setEpgDataForTests(WINTER_GUIDE);
+    const guide = shapeLiveGuideMeta({
+        id: "il_kanTV_04",
+        type: "tv",
+        name: "כאן 11",
+        poster: "https://example.com/kan.jpg",
+        description: "Kan 11 Live Stream From Israel"
+    }, "2026-01-15");
+    assert.equal(guide.behaviorHints.isLive, true);
+    assert.equal(guide.behaviorHints.hasScheduledVideos, true);
+    assert.equal(guide.behaviorHints.defaultVideoId, undefined);
+    assert.ok(guide.videos.length >= 2);
+    for (const video of guide.videos) {
+        assert.ok(video.endTime > video.startTime);
+        assert.equal(video.streams, undefined);
+    }
+    assert.equal(liveChannelIdFromRequest("il_kanTV_04"), "il_kanTV_04");
+    assert.equal(
+        liveChannelIdFromRequest("il_kanTV_04:epg:2026-01-15T07:00:00.000Z"),
+        "il_kanTV_04"
+    );
+    const nearby = nearbyProgrammes(guide.videos, Date.parse("2026-01-15T12:00:00.000Z"));
+    assert.ok(nearby.length >= 1);
 });

@@ -11,7 +11,12 @@
  * cached. A missing guide leaves the original description unchanged.
  */
 
-const { enrichLiveDescription } = require("./liveEpg");
+const {
+    enrichLiveDescription,
+    programmesForEpgId,
+    programmesOverlappingUtcDay,
+    nearbyProgrammes
+} = require("./liveEpg");
 
 const ASSET_BASE = "https://raw.githubusercontent.com/tomartsh/Stremio-KanBoxAddon/main/assets/";
 const IDAN_IMAGE_BASE = "https://raw.githubusercontent.com/Fishenzon/repo/master/plugin.video.idanplus/images/";
@@ -259,36 +264,90 @@ function liveDescription(channel, storedDescription) {
 function shapeLiveCatalogMeta(meta) {
     if (!meta || meta.type !== "tv" || !CHANNELS_BY_ID.has(meta.id)) return meta;
     const channel = CHANNELS_BY_ID.get(meta.id);
-    return Object.assign({}, meta, {
+    const preview = Object.assign({}, meta, {
         name: channel.name,
         posterShape: "square",
         description: liveDescription(channel, meta.description),
         behaviorHints: Object.assign({}, meta.behaviorHints, { isLive: true })
     });
+    delete preview.videos;
+    return preview;
+}
+
+function liveChannelById(id) {
+    return CHANNELS_BY_ID.get(id) || null;
 }
 
 /**
- * A live channel is one video: the channel itself.
- *
- * Stremio treats a missing `videos` array as that single video, and uses
- * `defaultVideoId` to open the detail page on its streams. An explicit
- * empty array means there are no videos, which is why Keshet 12 and i24
- * looked missing after the detail page loaded.
- *
- * There is no addon flag that starts playback without the stream list.
- * `defaultVideoId` is the closest supported step: the click lands on that
- * one video's streams. `bingeGroup` (set on the stream when it is the only
- * one) only auto-selects a later play, not this first one.
+ * Playback identity is the channel id. A programme id such as
+ * `il_kanTV_04:epg:2026-09-12T18:00:00.000Z` maps back to that channel so a
+ * client that asks for streams on a guide row still gets the live playlist.
  */
-function shapeLiveDetailMeta(meta) {
+function liveChannelIdFromRequest(id) {
+    if (!id || typeof id !== "string") return null;
+    if (CHANNELS_BY_ID.has(id)) return id;
+    const marker = ":epg:";
+    const index = id.indexOf(marker);
+    if (index <= 0) return null;
+    const channelId = id.slice(0, index);
+    return CHANNELS_BY_ID.has(channelId) ? channelId : null;
+}
+
+function programmesForLiveChannel(channelId, data) {
+    const channel = CHANNELS_BY_ID.get(channelId);
+    if (!channel || !channel.epgId) return [];
+    return programmesForEpgId(channelId, channel.epgId, data);
+}
+
+function stripProgrammeStreams(videos) {
+    return (videos || []).map(video => {
+        if (!video || typeof video !== "object") return video;
+        if (!Object.prototype.hasOwnProperty.call(video, "streams")) return video;
+        const copy = Object.assign({}, video);
+        delete copy.streams;
+        return copy;
+    });
+}
+
+/**
+ * Guide row for `GET /catalog/tv/{id}/date=YYYY-MM-DD.json`.
+ * `date` is a UTC calendar day. Programmes that overlap that day are kept.
+ */
+function shapeLiveGuideMeta(meta, dateValue, data) {
     const shaped = shapeLiveCatalogMeta(meta);
     if (!shaped || shaped.type !== "tv" || !CHANNELS_BY_ID.has(shaped.id)) return meta;
-    const detail = Object.assign({}, shaped);
-    delete detail.videos;
-    detail.behaviorHints = Object.assign({}, detail.behaviorHints, {
+    const videos = stripProgrammeStreams(
+        programmesOverlappingUtcDay(programmesForLiveChannel(shaped.id, data), dateValue)
+    );
+    const detail = Object.assign({}, shaped, { videos: videos });
+    delete detail.defaultVideoId;
+    detail.behaviorHints = {
         isLive: true,
-        defaultVideoId: shaped.id
+        hasScheduledVideos: true
+    };
+    return detail;
+}
+
+/**
+ * Channel details for Native EPG. `videos` are scheduled programmes with
+ * `startTime` / `endTime`. Playback uses the channel id, so this object
+ * does not set `defaultVideoId` and does not attach `video.streams`.
+ */
+function shapeLiveDetailMeta(meta, options = {}) {
+    const shaped = shapeLiveCatalogMeta(meta);
+    if (!shaped || shaped.type !== "tv" || !CHANNELS_BY_ID.has(shaped.id)) return meta;
+    const nowMs = options.nowMs != null ? options.nowMs : Date.now();
+    const videos = stripProgrammeStreams(
+        nearbyProgrammes(programmesForLiveChannel(shaped.id, options.data), nowMs)
+    );
+    const detail = Object.assign({}, shaped, { videos: videos });
+    delete detail.defaultVideoId;
+    const hints = Object.assign({}, detail.behaviorHints, {
+        isLive: true,
+        hasScheduledVideos: videos.length > 0
     });
+    delete hints.defaultVideoId;
+    detail.behaviorHints = hints;
     return detail;
 }
 
@@ -333,7 +392,11 @@ module.exports = {
     isBrokenPoster,
     repairLivePoster,
     shapeLiveCatalogMeta,
+    shapeLiveGuideMeta,
     shapeLiveDetailMeta,
     ensureLiveChannels,
-    liveEpgIds
+    liveEpgIds,
+    liveChannelById,
+    liveChannelIdFromRequest,
+    programmesForLiveChannel
 };

@@ -134,7 +134,7 @@ test("missing live channels are seeded with the existing il_* ids", () => {
     assert.equal(byId.il_24newsArb_01.name, "i24 العربية");
 });
 
-test("live meta opens the channel itself instead of an empty video list", async () => {
+test("live meta is a Native EPG channel page without defaultVideoId", async () => {
     const list = new srList();
     addDatabaseShapedChannel(list, {
         id: "il_makoTV_01",
@@ -148,15 +148,16 @@ test("live meta opens the channel itself instead of an empty video list", async 
     const keshet = await list.getMetaById("il_makoTV_01");
     assert.equal(keshet.name, "קשת 12");
     assert.equal(keshet.type, "tv");
-    assert.equal(Object.prototype.hasOwnProperty.call(keshet, "videos"), false);
+    assert.equal(Array.isArray(keshet.videos), true);
     assert.equal(keshet.behaviorHints.isLive, true);
-    assert.equal(keshet.behaviorHints.defaultVideoId, "il_makoTV_01");
+    assert.equal(keshet.behaviorHints.defaultVideoId, undefined);
     assert.equal(keshet.posterShape, "square");
 
     const english = await list.getMetaById("il_24newsEng_01");
     assert.equal(english.name, "i24 English");
-    assert.equal(english.behaviorHints.defaultVideoId, "il_24newsEng_01");
-    assert.equal(Object.prototype.hasOwnProperty.call(english, "videos"), false);
+    assert.equal(english.behaviorHints.defaultVideoId, undefined);
+    assert.equal(Array.isArray(english.videos), true);
+    assert.equal(english.behaviorHints.hasScheduledVideos, false);
 });
 
 test("Kan 88 catalog matches subtype 8 and the kan88 database key", () => {

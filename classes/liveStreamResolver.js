@@ -190,14 +190,45 @@ function withSingleStreamHint(id, streams) {
     })];
 }
 
+function parseMaybeJson(value) {
+    if (value == null) return value;
+    if (typeof value === "object") return value;
+    if (typeof value !== "string") return value;
+    const trimmed = value.trim();
+    if (!trimmed) return value;
+    if (trimmed[0] !== "{" && trimmed[0] !== "[") return value;
+    try {
+        return JSON.parse(trimmed);
+    } catch (error) {
+        return value;
+    }
+}
+
 async function defaultHttpGet(url, options = {}) {
-    const response = await axios.get(url, {
-        headers: options.headers,
-        timeout: options.timeout || 15000,
-        validateStatus: () => true,
-        responseType: "json"
-    });
-    return { status: response.status, data: response.data };
+    // Mako's entitlement host answers axios with a Radware HTML block page.
+    // got-scraping already fetches Kan episode pages in this addon and
+    // receives the ticket JSON, so live Mako / Channel 14 / Sport 5 lookups
+    // use it first and keep axios as a fallback.
+    try {
+        const { gotScraping } = await import("got-scraping");
+        const response = await gotScraping({
+            url: url,
+            headers: options.headers,
+            timeout: { request: options.timeout || 15000 },
+            responseType: "text",
+            throwHttpErrors: false
+        });
+        return { status: response.statusCode, data: parseMaybeJson(response.body) };
+    } catch (error) {
+        const response = await axios.get(url, {
+            headers: options.headers,
+            timeout: options.timeout || 15000,
+            validateStatus: () => true,
+            responseType: "text",
+            transformResponse: [(body) => body]
+        });
+        return { status: response.status, data: parseMaybeJson(response.data) };
+    }
 }
 
 async function resolveMakoVariant(variant, channelName, httpGet) {
@@ -206,27 +237,33 @@ async function resolveMakoVariant(variant, channelName, httpGet) {
     const ticketUrl = MAKO_ENTITLEMENT
         + "?et=ngt&lp=" + encodeURIComponent(variant.path)
         + "&rv=" + encodeURIComponent(cdn);
-    const response = await httpGet(ticketUrl, {
+    const request = {
         headers: {
             "User-Agent": MAKO_UA,
             Accept: "application/json, text/plain, */*",
             Referer: MAKO_REFERER,
             Origin: "https://www.mako.co.il"
         }
-    });
-    const data = response && response.data;
-    const ticketRaw = data && data.tickets && data.tickets[0] && data.tickets[0].ticket;
-    if (!data || String(data.caseId) !== "1" || !ticketRaw) {
-        return null;
+    };
+    // A single ticket miss drops the only playlist some FAST channels have.
+    // Retry once before treating the variant as unavailable.
+    for (let attempt = 0; attempt < 2; attempt++) {
+        const response = await httpGet(ticketUrl, request);
+        const data = response && response.data;
+        const ticketRaw = data && data.tickets && data.tickets[0] && data.tickets[0].ticket;
+        if (!data || String(data.caseId) !== "1" || !ticketRaw) {
+            continue;
+        }
+        const ticket = decodeURIComponent(String(ticketRaw).replace(/\+/g, "%20"));
+        const playPath = data.tickets[0].url || variant.path;
+        const joiner = String(playPath).includes("?") ? "&" : "?";
+        return toStream({
+            url: host + playPath + joiner + ticket,
+            name: channelName,
+            title: variant.title
+        });
     }
-    const ticket = decodeURIComponent(String(ticketRaw).replace(/\+/g, "%20"));
-    const playPath = data.tickets[0].url || variant.path;
-    const joiner = String(playPath).includes("?") ? "&" : "?";
-    return toStream({
-        url: host + playPath + joiner + ticket,
-        name: channelName,
-        title: variant.title
-    });
+    return null;
 }
 
 function resetSport5Cache() {

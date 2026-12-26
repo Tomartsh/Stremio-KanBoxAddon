@@ -26,6 +26,8 @@ When you finish, you paste `https://YOUR-URL/manifest.json` into Stremio and cli
 
 The addon downloads the free daily Israeli guide from `https://raw.githubusercontent.com/fishenzon-epg/EPG/main/epg.json.zip`, keeps it in memory, and refreshes it at most once every six hours. Catalog and detail descriptions then add **Now Playing** and **Up Next** in Asia/Jerusalem time. If the guide cannot be fetched, Live TV still loads with the original channel descriptions.
 
+The same guide is published as Stremio Native EPG. The manifest sets `behaviorHints.epgProvider` and the `שידורים חיים` catalog declares an optional `date` extra. Stremio's Discover timeline loads `GET /catalog/tv/TV_Broadcast/date=YYYY-MM-DD.json` (`date` is a UTC day) and receives `{ metasDetailed }` with each channel's programmes. Channel pages load `GET /meta/tv/{channelId}.json` with `videos` that carry `startTime` and `endTime`. Playback still uses `GET /stream/tv/{channelId}.json`.
+
 `classes/liveChannels.js` seeds any live channel that Supabase or the ZIP fallback did not load, so the new channels appear even before `Stremio-KanBoxRepos/classes/LiveTV.js` writes matching `livetv` rows.
 
 ## New series and new reality

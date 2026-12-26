@@ -9,6 +9,7 @@
 
 const axios = require("axios");
 const AdmZip = require("adm-zip");
+const { zonedTimeToUtcMs } = require("./jerusalemNoon");
 
 const EPG_URL = "https://raw.githubusercontent.com/fishenzon-epg/EPG/main/epg.json.zip";
 const EPG_JSON_NAME = "epg.json";
@@ -16,6 +17,12 @@ const TIME_ZONE = "Asia/Jerusalem";
 const EPG_REFRESH_MS = 6 * 60 * 60 * 1000;
 const EPG_FAILURE_RETRY_MS = 30 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 20000;
+const GUIDE_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const EPG_CACHE_HINTS = {
+    cacheMaxAge: 300,
+    staleRevalidate: 1800,
+    staleError: 604800
+};
 
 const israelTime = new Intl.DateTimeFormat("en-GB", {
     timeZone: TIME_ZONE,
@@ -138,7 +145,149 @@ async function ensureEpg(deps = {}) {
 
 function programsFor(epgId, data = cache.data) {
     if (!epgId || !data || !Array.isArray(data[epgId])) return [];
-    return data[epgId].filter(program => program && Number.isFinite(program.start) && Number.isFinite(program.end));
+    return data[epgId].filter(program => (
+        program
+        && Number.isFinite(program.start)
+        && Number.isFinite(program.end)
+        && program.end > program.start
+    ));
+}
+
+/**
+ * Convert a Unix-second instant to ISO 8601 UTC. The fishenzon guide stores
+ * start/end as Unix seconds, which already identify an instant, so IST and
+ * IDT never enter this conversion.
+ * @param {number} unixSeconds
+ * @returns {string|null}
+ */
+function unixSecondsToIsoUtc(unixSeconds) {
+    if (!Number.isFinite(unixSeconds)) return null;
+    const date = new Date(unixSeconds * 1000);
+    if (Number.isNaN(date.getTime())) return null;
+    return date.toISOString();
+}
+
+/**
+ * Convert an Asia/Jerusalem wall clock to ISO 8601 UTC. Used when a source
+ * publishes local times instead of Unix seconds. DST is taken from the zone
+ * rules, so winter IST (UTC+2) and summer IDT (UTC+3) stay distinct.
+ * @returns {string|null}
+ */
+function israelWallClockToIsoUtc(year, month, day, hour, minute, second = 0) {
+    const ms = zonedTimeToUtcMs(year, month, day, hour, minute, second, TIME_ZONE);
+    if (!Number.isFinite(ms)) return null;
+    const date = new Date(ms);
+    if (Number.isNaN(date.getTime())) return null;
+    return date.toISOString();
+}
+
+function parseGuideDate(value) {
+    if (typeof value !== "string" || !GUIDE_DATE_PATTERN.test(value)) return null;
+    const startIso = value + "T00:00:00.000Z";
+    const endIso = value + "T23:59:59.999Z";
+    const startMs = Date.parse(startIso);
+    const endMs = Date.parse(endIso);
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return null;
+    return { date: value, startIso, endIso, startMs, endMs };
+}
+
+function runtimeLabel(startUnix, endUnix) {
+    const minutes = Math.max(1, Math.round((endUnix - startUnix) / 60));
+    return minutes + " min";
+}
+
+function programmeTitle(program) {
+    const title = String(program && program.name ? program.name : "").trim();
+    return title || "Unknown";
+}
+
+/**
+ * One Stremio programme (`video`) for a live channel. Playback stays on the
+ * channel id: this object never carries `streams`.
+ * @returns {object|null}
+ */
+function toProgrammeVideo(channelId, program) {
+    if (!channelId || !program) return null;
+    if (!Number.isFinite(program.start) || !Number.isFinite(program.end) || program.end <= program.start) {
+        return null;
+    }
+    const startTime = unixSecondsToIsoUtc(program.start);
+    const endTime = unixSecondsToIsoUtc(program.end);
+    if (!startTime || !endTime || endTime <= startTime) return null;
+
+    const video = {
+        id: channelId + ":epg:" + startTime,
+        title: programmeTitle(program),
+        released: startTime,
+        startTime: startTime,
+        endTime: endTime,
+        runtime: runtimeLabel(program.start, program.end),
+        releaseInfo: String(new Date(startTime).getUTCFullYear())
+    };
+
+    const overview = program.description || program.overview || program.desc;
+    if (overview && String(overview).trim()) {
+        video.overview = String(overview).trim();
+    }
+    const thumbnail = program.thumbnail || program.image || program.icon;
+    if (thumbnail && /^https?:\/\//i.test(String(thumbnail))) {
+        video.thumbnail = String(thumbnail);
+    }
+    if (Array.isArray(program.genres) && program.genres.length > 0) {
+        video.genres = program.genres.filter(Boolean).map(String);
+    } else if (program.genre) {
+        video.genres = [String(program.genre)];
+    } else if (program.category) {
+        video.genres = [String(program.category)];
+    }
+    return video;
+}
+
+function programmesForEpgId(channelId, epgId, data = cache.data) {
+    return programsFor(epgId, data)
+        .slice()
+        .sort((a, b) => a.start - b.start)
+        .map(program => toProgrammeVideo(channelId, program))
+        .filter(Boolean);
+}
+
+function programmeOverlapsUtcDay(video, bounds) {
+    if (!video || !bounds || !video.startTime || !video.endTime) return false;
+    return video.endTime > bounds.startIso && video.startTime < bounds.endIso;
+}
+
+function programmesOverlappingUtcDay(videos, dateValue) {
+    const bounds = parseGuideDate(dateValue);
+    if (!bounds) return [];
+    return (videos || []).filter(video => programmeOverlapsUtcDay(video, bounds));
+}
+
+/**
+ * Programmes around now: yesterday, today, and tomorrow as UTC calendar
+ * days. A local Israel day can span two UTC dates, so the extra day on
+ * each side keeps the channel page complete.
+ */
+function nearbyProgrammes(videos, nowMs = Date.now()) {
+    const now = new Date(Number.isFinite(nowMs) ? nowMs : Date.now());
+    const start = new Date(Date.UTC(
+        now.getUTCFullYear(),
+        now.getUTCMonth(),
+        now.getUTCDate() - 1,
+        0, 0, 0, 0
+    )).toISOString();
+    const end = new Date(Date.UTC(
+        now.getUTCFullYear(),
+        now.getUTCMonth(),
+        now.getUTCDate() + 1,
+        23, 59, 59, 999
+    )).toISOString();
+    return (videos || []).filter(video => (
+        video
+        && video.startTime
+        && video.endTime
+        && video.endTime > start
+        && video.startTime < end
+    ));
 }
 
 function formatIsraelClock(unixSeconds) {
@@ -210,6 +359,7 @@ module.exports = {
     TIME_ZONE,
     EPG_REFRESH_MS,
     EPG_FAILURE_RETRY_MS,
+    EPG_CACHE_HINTS,
     parseEpgZip,
     ensureEpg,
     nowAndNext,
@@ -218,5 +368,12 @@ module.exports = {
     matchedChannelCount,
     resetEpgCache,
     setEpgDataForTests,
-    getEpgCacheSnapshot
+    getEpgCacheSnapshot,
+    unixSecondsToIsoUtc,
+    israelWallClockToIsoUtc,
+    parseGuideDate,
+    toProgrammeVideo,
+    programmesForEpgId,
+    programmesOverlappingUtcDay,
+    nearbyProgrammes
 };
