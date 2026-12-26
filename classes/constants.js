@@ -30,6 +30,7 @@ module.exports = {
         "stremio-kan88.zip",
         "stremio-mako.zip",
         "stremio-sport5.zip",
+        "stremio-sport1.zip",
         "stremio-i24news.zip",
         "stremio-ch9.zip"
     ],

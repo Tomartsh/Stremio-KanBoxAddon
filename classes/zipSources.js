@@ -18,6 +18,7 @@ const ZIP_SUBTYPE_MAP = {
     'stremio-kan88': { subtype: '8', type: 'Podcasts' },
     'stremio-mako': { subtype: 'm', type: 'series' },
     'stremio-sport5': { subtype: 's', type: 'series' },
+    'stremio-sport1': { subtype: '1', type: 'series' },
     'stremio-i24news': { subtype: 'i', type: 'series' },
     'stremio-ch9': { subtype: '9', type: 'series' }
 };
