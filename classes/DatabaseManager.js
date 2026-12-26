@@ -681,6 +681,7 @@ class DatabaseManager {
             'mako': 'm',
             'reshet': 'r',
             'sport5': 's',
+            'sport1': '1',
             'i24news': 'i',
             'ch9': '9',
             'livetv': 'tv'

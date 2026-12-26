@@ -103,6 +103,16 @@ const manifest = {
 		},
         {
 			type: "series",
+			id: "Sport1VOD",
+			name: "תוכניות ספורט 1",
+			extra: [
+				{name: "search", isRequired: false},
+				{name: "genre", isRequired: false},
+				{name: "skip", isRequired: false}
+			]
+		},
+        {
+			type: "series",
 			id: "i24NewsVOD",
 			name: "i24NEWS",
 			extra: [
@@ -465,6 +475,8 @@ async function matchesInCatalogOrder(sortedMetas, subtype, search, limit) {
 				seriesSubtype = "r";
 			} else if (id == "Sport5VOD"){
 				seriesSubtype = "s";
+			} else if (id == "Sport1VOD"){
+				seriesSubtype = "1";
 			} else if (id == "i24NewsVOD"){
 				seriesSubtype = "i";
 			} else if (id == "ch9VOD"){
@@ -854,9 +866,10 @@ builder.defineStreamHandler(async ({type, id}) => {
 
 	} else {
 		// Sources with pre-fetched streams (kanarchive, kankids, kanteens,
-		// reshet, sport5, i24news, ch9, etc.) keep the stored URL. Sport 5,
-		// i24NEWS, and Channel 9 episode streams are direct HLS playlists
-		// and need no token or DRM step.
+		// reshet, sport5, sport1, i24news, ch9, etc.) keep the stored URL.
+		// Sport 5, i24NEWS, and Channel 9 episode streams are direct HLS
+		// playlists. Sport 1 episode streams are direct Walla HLS or MP4
+		// URLs. None of these need a token or DRM step.
 		streams = await listSeries.getStreamsById(id);
 	}
 
@@ -945,7 +958,7 @@ async function loadDataFromDatabase(targetList = listSeries) {
         logger.info(`loadDataFromDatabase => Successfully loaded ${loadedCount} series, ${errorCount} errors`);
 
         // Verify series are accessible by subtype
-        const debugSubtypes = ['d', 'm', 'r', 's', 'i', '9', 'a', 'k', '`n', '8', 'p', 'h'];
+        const debugSubtypes = ['d', 'm', 'r', 's', '1', 'i', '9', 'a', 'k', '`n', '8', 'p', 'h'];
         for (const st of debugSubtypes) {
             const count = targetList.getMetasBySubtype(st).length;
             logger.info(`loadDataFromDatabase => Verified subtype '${st}': ${count} series available`);
