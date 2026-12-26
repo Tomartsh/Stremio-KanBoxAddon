@@ -12,9 +12,9 @@ const { createCatalogRefresh } = require("./classes/catalogRefresh");
 const { URL_JSON_BASE, MAKO } = require("./classes/constants.js");
 const { zipFilesToLoad, seriesEntriesFromZipJson, seriesArtwork, applyZipSubtype } = require("./classes/zipSources");
 const { podcastSubtypesForCatalog, usesOnDemandStreams } = require("./classes/podcastCatalogs");
-const { ensureLiveChannels } = require("./classes/liveChannels");
+const { ensureLiveChannels, shapeLiveGuideMeta, liveChannelIdFromRequest } = require("./classes/liveChannels");
 const { isLiveChannelId, resolveLiveStreams } = require("./classes/liveStreamResolver");
-const { ensureEpg } = require("./classes/liveEpg");
+const { ensureEpg, parseGuideDate, EPG_CACHE_HINTS } = require("./classes/liveEpg");
 const { repairTitle } = require("./classes/repairTitle");
 const { currentOrigin } = require("./classes/requestOrigin");
 const { orderedMakoStreams, cdnForStream, hasMakoToken } = require("./classes/makoCdn");
@@ -50,7 +50,7 @@ const dataReady = getJSONFile().catch(error => {
 // Docs: https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/api/responses/manifest.md
 const manifest = {
 	"id": "community.StremioIsraeliTV",
-	"version": "1.3.0",
+	"version": "1.4.0",
     "logo": "https://raw.githubusercontent.com/tomartsh/Stremio-KanBoxAddon/main/assets/IdanPlus.jpg",
 		"catalogs": [
 			// סדרות חדשות and ריאליטי חדש, ahead of the per-channel catalogs.
@@ -59,7 +59,11 @@ const manifest = {
 			type: "tv",
 			id: "TV_Broadcast",
 			name: "שידורים חיים",
-			extra: [ {name: "search", isRequired: false }]
+			extra: [
+				{ name: "search", isRequired: false },
+				{ name: "skip", isRequired: false },
+				{ name: "date", isRequired: false }
+			]
 		},
 		{
 			type: "series",
@@ -217,7 +221,10 @@ const manifest = {
         "Podcasts"
 	],
 	"name": "Israeli Channels",
-	"description": "Israeli channels live and VOD"
+	"description": "Israeli channels live and VOD",
+	"behaviorHints": {
+		"epgProvider": true
+	}
 }
 
 loadStatus.setVersion(manifest.version);
@@ -425,7 +432,8 @@ async function matchesInCatalogOrder(sortedMetas, subtype, search, limit) {
 }
 
 	builder.defineCatalogHandler(async (args) => {
-		const { type, id, extra } = args;
+		const { type, id } = args;
+		const extra = args.extra || {};
 		logger.debug(
 	        "request for catalogs RAW: " + JSON.stringify(args)
 	    );
@@ -538,6 +546,34 @@ async function matchesInCatalogOrder(sortedMetas, subtype, search, limit) {
 		metas = pageMetas(metas, extra && extra.skip);
 	}
 
+	if (type === "tv") {
+		const skip = extra && extra.skip;
+		const parsedSkip = parseInt(skip || 0, 10);
+		const start = Number.isFinite(parsedSkip) && parsedSkip > 0 ? parsedSkip : 0;
+		if (extra && extra.date) {
+			// Native EPG guide page. `date` is a UTC calendar day. Pagination
+			// ends only when skip is past the channel list: a short page is
+			// not treated as the last one.
+			if (!parseGuideDate(extra.date) || start >= metas.length) {
+				return Promise.resolve(Object.assign({ metasDetailed: [] }, EPG_CACHE_HINTS));
+			}
+			const page = pageMetas(metas, skip);
+			const metasDetailed = page.map(meta => {
+				const guide = shapeLiveGuideMeta(meta, extra.date);
+				if (guide && guide.name) guide.name = repairTitle(guide.name);
+				if (guide && guide.description) guide.description = repairTitle(guide.description);
+				if (guide && Array.isArray(guide.videos)) {
+					guide.videos.forEach(video => {
+						if (video.title) video.title = repairTitle(video.title);
+						if (video.overview) video.overview = repairTitle(video.overview);
+					});
+				}
+				return guide;
+			});
+			return Promise.resolve(Object.assign({ metasDetailed: metasDetailed }, EPG_CACHE_HINTS));
+		}
+		metas = pageMetas(metas, skip);
+	}
 
 	// BANDWIDTH OPTIMIZATION: Strip videos from catalog responses
 	// Catalog responses should only contain metadata, not full video lists.
@@ -554,6 +590,10 @@ async function matchesInCatalogOrder(sortedMetas, subtype, search, limit) {
 			if (item.name) item.name = repairTitle(item.name);
 			if (item.description) item.description = repairTitle(item.description);
 		});
+	}
+
+	if (type === "tv") {
+		return Promise.resolve(Object.assign({ metas: metas }, EPG_CACHE_HINTS));
 	}
 
 	return Promise.resolve({metas});
@@ -579,14 +619,19 @@ builder.defineMetaHandler(async ({type, id}) => {
 		}
 	}
 
-	if (isLiveChannelId(id)) {
+	const liveMetaId = liveChannelIdFromRequest(id);
+	if (liveMetaId) {
+		id = liveMetaId;
+	}
+
+	if (isLiveChannelId(id) || liveMetaId) {
 		await ensureEpg({ logger });
 	}
 
 	var meta = await listSeries.getMetaById(id);
 
 	// Episode-level ID fallback: getMetaById may fail because series is stored under base ID
-	if ((!meta || !meta.id) && id.includes(":")) {
+	if ((!meta || !meta.id) && id.includes(":") && !liveChannelIdFromRequest(id)) {
 		const seriesId = id.split(":")[0];
 		logger.debug("defineMetaHandler => Episode-level ID, trying series: " + seriesId);
 		meta = await listSeries.getMetaById(seriesId);
@@ -626,13 +671,16 @@ builder.defineMetaHandler(async ({type, id}) => {
 	// Return all episodes: meta requests have no paging (Stremio/Nuvio never fetch
 	// more), so trimming the list hid every episode past the 50th.
 
-	if (meta.name) meta.name = repairTitle(meta.name);
-	if (meta.description) meta.description = repairTitle(meta.description);
-	if (meta.videos && Array.isArray(meta.videos)) {
+	if (meta && meta.name) meta.name = repairTitle(meta.name);
+	if (meta && meta.description) meta.description = repairTitle(meta.description);
+	if (meta && meta.videos && Array.isArray(meta.videos)) {
 		meta.videos.forEach(v => {
+			if (!v) return;
 			if (v.name) v.name = repairTitle(v.name);
 			if (v.title) v.title = repairTitle(v.title);
 			if (v.description) v.description = repairTitle(v.description);
+			if (v.overview) v.overview = repairTitle(v.overview);
+			if (v.streams) delete v.streams;
 		});
 	}
 
@@ -659,6 +707,13 @@ builder.defineMetaHandler(async ({type, id}) => {
     }
    }
   }
+ }
+
+ if (meta && (meta.type === "tv" || isLiveChannelId(meta.id) || liveChannelIdFromRequest(originalRequestId))) {
+  if (meta.behaviorHints) {
+   delete meta.behaviorHints.defaultVideoId;
+  }
+  return Promise.resolve(Object.assign({ meta: meta }, EPG_CACHE_HINTS));
  }
 
  return Promise.resolve({ meta: meta })
@@ -823,10 +878,13 @@ builder.defineStreamHandler(async ({type, id}) => {
 		}
 	}
 
-	if (isLiveChannelId(id)) {
+	const liveChannelId = liveChannelIdFromRequest(id) || (isLiveChannelId(id) ? id : null);
+	if (liveChannelId) {
 		// Live TV URLs are resolved per request. Keshet tokens expire in minutes
-		// and were never stored in Supabase.
-		streams = await resolveLiveStreams(id, { logger });
+		// and were never stored in Supabase. Native EPG playback uses the
+		// channel id (`type === "tv"`); `channel` is kept for older clients.
+		// A programme id maps back to that channel.
+		streams = await resolveLiveStreams(liveChannelId, { logger });
 
 	} else if (id.startsWith("il_mako_")) {
 		// Mako VOD: resolve entitlement tokens for CDN-protected streams

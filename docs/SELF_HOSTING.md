@@ -701,7 +701,7 @@ The phone has to reach the public HTTPS address. `http://127.0.0.1:49621/manifes
 1. The browser manifest shows `"id": "community.StremioIsraeliTV"`.
 2. Stremio lists the addon as installed.
 3. In Stremio's board or discover page, catalogs from the manifest show up. The first three are `סדרות חדשות`, `ריאליטי חדש`, and `סגנון חיים`. The others include `שידורים חיים` (live), `כאן 11 דיגיטל`, `תוכניות ערוץ 12`, and `תוכניות ערוץ 13`.
-4. Open `שידורים חיים`. You should see channel names such as `כאן 11`. Channel descriptions can include Now Playing and Up Next from the daily Israeli guide.
+4. Open `שידורים חיים`. You should see channel names such as `כאן 11`. Channel descriptions can include Now Playing and Up Next from the daily Israeli guide. In a Stremio client with Native EPG, Discover can show the same channels on a programme timeline.
 5. Press play on one channel.
 
 If the catalogs are there and play fails, go to [Mako or other Israeli streams do not play](#mako-or-other-israeli-streams-do-not-play). Do not reinstall the addon until the browser manifest works.

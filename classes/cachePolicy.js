@@ -31,6 +31,8 @@ function cacheControlFor(path) {
         return "public, max-age=" + LIVE_STREAM_MAX_AGE_SECONDS + ", must-revalidate";
     }
     if (/\/catalog\/tv\//i.test(value) || /\/meta\/tv\//i.test(value) || /\/catalog\/Podcasts\/Kan88/i.test(value)) {
+        // Native EPG guide pages use the same five-minute ceiling. Programme
+        // rows go stale quickly; a longer cache would keep an old timeline.
         return "public, max-age=" + LIVE_CATALOG_MAX_AGE_SECONDS + ", must-revalidate";
     }
     // The manifest used to be cached for 8 hours, so clients kept a catalog

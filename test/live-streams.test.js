@@ -39,6 +39,16 @@ function mockHttpGet(overrides = {}) {
     };
 }
 
+test("a Radware HTML entitlement body is not treated as a Mako ticket", async () => {
+    const streams = await resolveLiveStreams("il_24_01", {
+        httpGet: async () => ({
+            status: 200,
+            data: "<!DOCTYPE html><html><head><title>Radware Block Page</title></head></html>"
+        })
+    });
+    assert.deepEqual(streams, []);
+});
+
 test("every published live channel resolves at least one stream URL", async () => {
     assert.deepEqual(
         Object.keys(LIVE_STREAM_SOURCES).sort(),
@@ -86,7 +96,8 @@ test("a failed Mako variant does not drop the backups", async () => {
     let calls = 0;
     const httpGet = async (url) => {
         calls += 1;
-        if (calls === 1) return { status: 200, data: { caseId: "4", tickets: [] } };
+        // Each variant is tried twice. Fail both attempts of the first path.
+        if (calls <= 2) return { status: 200, data: { caseId: "4", tickets: [] } };
         return ticketFor(url);
     };
     const streams = await resolveLiveStreams("il_24_01", { httpGet });
@@ -142,10 +153,12 @@ test("Channel 14 prefers the API playlist and still offers direct backups", asyn
 test("live catalog, meta, and Kan 88 expire before a Mako token", () => {
     const streamCache = cacheControlFor("/stream/tv/il_makoTV_01.json");
     const catalogCache = cacheControlFor("/catalog/tv/TV_Broadcast.json");
+    const guideCache = cacheControlFor("/catalog/tv/TV_Broadcast/date=2026-12-26.json");
     const metaCache = cacheControlFor("/meta/tv/il_makoTV_01.json");
     const kan88Cache = cacheControlFor("/catalog/Podcasts/Kan88.json");
     assert.match(streamCache, new RegExp("max-age=" + LIVE_STREAM_MAX_AGE_SECONDS + "\\b"));
     assert.match(catalogCache, new RegExp("max-age=" + LIVE_CATALOG_MAX_AGE_SECONDS + "\\b"));
+    assert.match(guideCache, new RegExp("max-age=" + LIVE_CATALOG_MAX_AGE_SECONDS + "\\b"));
     assert.match(metaCache, new RegExp("max-age=" + LIVE_CATALOG_MAX_AGE_SECONDS + "\\b"));
     assert.match(kan88Cache, new RegExp("max-age=" + LIVE_CATALOG_MAX_AGE_SECONDS + "\\b"));
     assert.ok(LIVE_STREAM_MAX_AGE_SECONDS < 15 * 60);
