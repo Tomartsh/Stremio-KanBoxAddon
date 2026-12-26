@@ -7,7 +7,8 @@
 		"test": "node --test --test-concurrency=1"
 	},
 	"engines": {
-		"node": ">=18.x"
+		"node": "24.x",
+		"npm": ">=11"
 	},
 	"dependencies": {
 		"@supabase/supabase-js": "^2.104.1",

@@ -82,7 +82,7 @@ The words after `Connection test failed:` are the database's own message. A succ
 | | Path A. Render | Path B. Your PC or Mac | Path C. A Linux server |
 |---|---|---|---|
 | Who it is for | You want the fewest steps and you are fine using a website in a browser | You want it on a computer you already own, including a computer in Israel | You already have, or you want, a Linux server that stays on |
-| What you install on your computer | Nothing | Node.js 22, and Cloudflare's `cloudflared` | Docker, or Node.js 22, plus Caddy |
+| What you install on your computer | Nothing | Node.js 24 LTS (npm 11 or newer), and Cloudflare's `cloudflared` | Docker, or Node.js 24 LTS (npm 11 or newer), plus Caddy |
 | Cost | **$0** on Render's Free plan. Limits are below | **$0** for the programs. Your computer must stay on. A quick tunnel needs no domain | The server is whatever your host charges. Docker, Node, and Caddy are free. A domain name for automatic HTTPS is usually paid to a domain seller |
 | The address you get | `https://THE-NAME-YOU-PICK.onrender.com` | A `https://….trycloudflare.com` address that **changes every time** you start the tunnel, unless you add a domain and a named tunnel | `https://your-domain` |
 
@@ -135,14 +135,14 @@ A fork is how Render can update later when you click Sync fork. You can instead 
 
    | Key | Value |
    |---|---|
-   | `NODE_VERSION` | `22.23.3` |
+   | `NODE_VERSION` | `24.24.0` |
    | `PUBLIC_URL` | `https://THE-NAME-YOU-TYPED.onrender.com` |
    | `SUPABASE_URL` | `<ask the owner of the repository>` |
    | `SUPABASE_ANON_KEY` | `<ask the owner of the repository>` |
 
    Replace both `<ask the owner of the repository>` cells with the values from the owner's one-time secret link. Do not type the words `<ask the owner of the repository>` into Render. `SUPABASE_ANON_KEY` must start with `sb_publishable_`. Do not put a `sb_secret_` key in this list. Render stores these on the Environment page. They are not written into the Git repository.
 
-   `NODE_VERSION` is Render's switch for which Node.js it installs. This program does not read `NODE_VERSION`. `package.json` only says Node 18 or newer (`>=18.x`). Render's docs say an open-ended range like that can drift to the newest Node, so pin `22.23.3`.
+   `NODE_VERSION` is Render's switch for which Node.js it installs. This program does not read `NODE_VERSION`. `package.json` asks for Node 24 (`24.x`) and npm 11 or newer. `.nvmrc` in this repository names `24.24.0`. Render reads `NODE_VERSION` first, then `.nvmrc`. Pin `24.24.0` so the service stays on that Node 24 LTS release. Node 24 includes npm 11.
 
    `PUBLIC_URL` is the address people will use. No slash at the end. Do not put `/manifest.json` on it. If the name you typed was `kanbox-yourname`, the value is exactly:
 
@@ -202,11 +202,11 @@ While you are testing, two windows stay open: one for the addon, one for the tun
 
 ### B1. Windows
 
-#### 1. Install Node.js 22
+#### 1. Install Node.js 24 LTS
 
-1. Download the Windows 64-bit installer: <https://nodejs.org/dist/v22.23.3/node-v22.23.3-x64.msi>
-2. If that link does not open, go to <https://nodejs.org/en/download> and choose the **v22** line (22.23.3 was the 22 LTS when this page was written).
-3. Run the installer. Accept the defaults, including the option that adds Node to PATH. Click Install.
+1. Download the Windows 64-bit installer: <https://nodejs.org/dist/v24.24.0/node-v24.24.0-x64.msi>
+2. If that link does not open, go to <https://nodejs.org/en/download> and choose the **v24** LTS line (24.24.0 was the 24 LTS when this page was written).
+3. Run the installer. Accept the defaults, including the option that adds Node to PATH. Click Install. The Node 24 installer also installs npm 11.
 4. Close any PowerShell window that was already open, then open a **new** PowerShell (Start menu, type `PowerShell`).
 
 ```powershell
@@ -217,10 +217,11 @@ npm --version
 You should see:
 
 ```text
-v22.23.3
+v24.24.0
+11.21.3
 ```
 
-and a second line that is npm's version (a number, not an error).
+The npm line must start with `11.` or a higher major number. If `node --version` still prints an older Node, close PowerShell and open it again.
 
 #### 2. Get the code
 
@@ -367,11 +368,11 @@ To keep both programs running after a reboot, do [Windows NSSM](#windows-nssm) a
 
 ### B2. Mac
 
-#### 1. Install Node.js 22
+#### 1. Install Node.js 24 LTS
 
-1. Download the macOS installer: <https://nodejs.org/dist/v22.23.3/node-v22.23.3.pkg>
-2. If that link fails, use <https://nodejs.org/en/download> and choose the v22 line.
-3. Open the `.pkg` and accept the defaults.
+1. Download the macOS installer: <https://nodejs.org/dist/v24.24.0/node-v24.24.0.pkg>
+2. If that link fails, use <https://nodejs.org/en/download> and choose the v24 LTS line.
+3. Open the `.pkg` and accept the defaults. The Node 24 installer also installs npm 11.
 4. Quit Terminal if it was open, then open Terminal (Applications → Utilities → Terminal).
 
 ```bash
@@ -379,7 +380,7 @@ node --version
 npm --version
 ```
 
-You should see `v22.23.3` and an npm version.
+You should see `v24.24.0` and an npm version that starts with `11.` or a higher major number (24.24.0 ships npm `11.21.3`).
 
 #### 2. Get the code
 
@@ -520,7 +521,7 @@ sudo docker run -d --name kanbox-addon --restart unless-stopped \
 sudo docker logs kanbox-addon
 ```
 
-`docker build` can take a few minutes. You should see `Successfully tagged kanbox-addon`.
+`docker build` can take a few minutes. The image uses Node.js 24 LTS (`node:24-bookworm-slim` in the `Dockerfile`) and the npm 11 that ships with that Node. You should see `Successfully tagged kanbox-addon`.
 
 `docker logs` should include:
 
@@ -541,17 +542,18 @@ Skip this if you used Docker.
 
 ```bash
 cd /tmp
-curl -fsSLO https://nodejs.org/dist/v22.23.3/node-v22.23.3-linux-x64.tar.xz
-sudo tar -xJf node-v22.23.3-linux-x64.tar.xz -C /usr/local --strip-components=1
+curl -fsSLO https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.xz
+sudo tar -xJf node-v24.24.0-linux-x64.tar.xz -C /usr/local --strip-components=1
 node --version
+npm --version
 ```
 
-You should see `v22.23.3`.
+You should see `v24.24.0`. `npm --version` should start with `11.` or a higher major number (24.24.0 ships npm `11.21.3`). The official tarball includes npm.
 
 If `uname -m` prints `aarch64`, use the arm64 file instead:
 
 ```text
-https://nodejs.org/dist/v22.23.3/node-v22.23.3-linux-arm64.tar.xz
+https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-arm64.tar.xz
 ```
 
 Then:
